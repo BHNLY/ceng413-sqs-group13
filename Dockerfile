@@ -6,6 +6,7 @@ COPY . .
 RUN CGO_ENABLED=0 go build -o /server .
 
 FROM alpine:3.21
+RUN apk upgrade --no-cache
 COPY --from=build /server /server
 EXPOSE 8080
 USER 65532

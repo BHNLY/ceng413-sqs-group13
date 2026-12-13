@@ -39,6 +39,11 @@ CREATE TABLE IF NOT EXISTS sprint_requirements (
 CREATE TABLE IF NOT EXISTS history (
   id SERIAL PRIMARY KEY, test_id INT NOT NULL REFERENCES tests(id),
   step INT NOT NULL, result TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS evidence (
+  id SERIAL PRIMARY KEY, test_id INT NOT NULL REFERENCES tests(id) ON DELETE CASCADE,
+  step INT NOT NULL, name TEXT NOT NULL, content_type TEXT NOT NULL, size INT NOT NULL,
+  data BYTEA NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS evidence_test_idx ON evidence(test_id);
 `
 
 // PGStore keeps all state in Postgres, so the app itself stays stateless.
@@ -615,6 +620,9 @@ func (s *PGStore) UpdateTest(id int, title string, steps []Step) (TestView, erro
 	if _, err := tx.ExecContext(c, "UPDATE tests SET title=$2 WHERE id=$1", id, title); err != nil {
 		return TestView{}, err
 	}
+	if _, err := tx.ExecContext(c, "DELETE FROM evidence WHERE test_id=$1", id); err != nil {
+		return TestView{}, err
+	}
 	if _, err := tx.ExecContext(c, "DELETE FROM steps WHERE test_id=$1", id); err != nil {
 		return TestView{}, err
 	}
@@ -627,4 +635,76 @@ func (s *PGStore) UpdateTest(id int, title string, steps []Step) (TestView, erro
 		return TestView{}, err
 	}
 	return s.oneTest(c, id)
+}
+
+func (s *PGStore) AddEvidence(testID, step int, name string, data []byte) (Evidence, error) {
+	safe, ctype, err := CheckEvidence(name, data)
+	c, cancel := ctx()
+	defer cancel()
+	if nf := s.needs(c, "tests", testID); nf != nil {
+		return Evidence{}, nf
+	}
+	if err != nil {
+		return Evidence{}, ErrInvalid
+	}
+	var steps, have int
+	if err := s.db.QueryRowContext(c, "SELECT (SELECT count(*) FROM steps WHERE test_id=$1), (SELECT count(*) FROM evidence WHERE test_id=$1)", testID).Scan(&steps, &have); err != nil {
+		return Evidence{}, err
+	}
+	if step < 0 || step >= steps || have >= MaxEvidencePerTest {
+		return Evidence{}, ErrInvalid
+	}
+	e := Evidence{TestID: testID, Step: step, Name: safe, ContentType: ctype, Size: len(data)}
+	err = s.db.QueryRowContext(c,
+		"INSERT INTO evidence(test_id,step,name,content_type,size,data) VALUES($1,$2,$3,$4,$5,$6) RETURNING id, at",
+		testID, step, safe, ctype, len(data), data).Scan(&e.ID, &e.At)
+	return e, err
+}
+
+func (s *PGStore) ListEvidence(testID int) ([]Evidence, error) {
+	c, cancel := ctx()
+	defer cancel()
+	if err := s.needs(c, "tests", testID); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(c, "SELECT id, test_id, step, name, content_type, size, at FROM evidence WHERE test_id=$1 ORDER BY id", testID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Evidence{}
+	for rows.Next() {
+		var e Evidence
+		if err := rows.Scan(&e.ID, &e.TestID, &e.Step, &e.Name, &e.ContentType, &e.Size, &e.At); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+func (s *PGStore) GetEvidence(id int) (Evidence, []byte, error) {
+	c, cancel := ctx()
+	defer cancel()
+	var e Evidence
+	var data []byte
+	err := s.db.QueryRowContext(c, "SELECT id, test_id, step, name, content_type, size, at, data FROM evidence WHERE id=$1", id).
+		Scan(&e.ID, &e.TestID, &e.Step, &e.Name, &e.ContentType, &e.Size, &e.At, &data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Evidence{}, nil, ErrNotFound
+	}
+	return e, data, err
+}
+
+func (s *PGStore) DeleteEvidence(id int) error {
+	c, cancel := ctx()
+	defer cancel()
+	res, err := s.db.ExecContext(c, "DELETE FROM evidence WHERE id=$1", id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }

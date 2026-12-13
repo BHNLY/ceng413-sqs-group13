@@ -73,12 +73,18 @@ type Store struct {
 	test    map[int]*TestCase
 	sprint  map[int]*Sprint
 	history map[int][]HistoryEntry
+	evid    map[int]*evidenceRec
+}
+
+type evidenceRec struct {
+	Evidence
+	data []byte
 }
 
 func NewStore() *Store {
 	return &Store{
 		project: map[int]*Project{}, epic: map[int]*Epic{}, req: map[int]*Requirement{},
-		test: map[int]*TestCase{}, sprint: map[int]*Sprint{}, history: map[int][]HistoryEntry{},
+		test: map[int]*TestCase{}, sprint: map[int]*Sprint{}, history: map[int][]HistoryEntry{}, evid: map[int]*evidenceRec{},
 	}
 }
 
@@ -425,6 +431,10 @@ type Repository interface {
 	CopyTest(id int) (TestView, error)
 	SetStepResult(testID, step int, r Result) (TestView, error)
 	History(testID int) ([]HistoryEntry, error)
+	AddEvidence(testID, step int, name string, data []byte) (Evidence, error)
+	ListEvidence(testID int) ([]Evidence, error)
+	GetEvidence(id int) (Evidence, []byte, error)
+	DeleteEvidence(id int) error
 	CreateSprint(projectID int, name string) (Sprint, error)
 	ListSprints(projectID int) ([]Sprint, error)
 	SetSprintState(id int, state string) error
@@ -480,5 +490,74 @@ func (s *Store) UpdateTest(id int, title string, steps []Step) (TestView, error)
 		fresh[i] = Step{Action: st.Action, Expected: st.Expected, Result: NotRun}
 	}
 	t.Title, t.Steps = title, fresh
+	for id, e := range s.evid {
+		if e.TestID == t.ID {
+			delete(s.evid, id)
+		}
+	}
 	return s.testViewLocked(t), nil
+}
+
+func (s *Store) AddEvidence(testID, step int, name string, data []byte) (Evidence, error) {
+	safe, ctype, err := CheckEvidence(name, data)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.test[testID]
+	if !ok {
+		return Evidence{}, ErrNotFound
+	}
+	if err != nil || step < 0 || step >= len(t.Steps) {
+		return Evidence{}, ErrInvalid
+	}
+	n := 0
+	for _, e := range s.evid {
+		if e.TestID == testID {
+			n++
+		}
+	}
+	if n >= MaxEvidencePerTest {
+		return Evidence{}, ErrInvalid
+	}
+	rec := &evidenceRec{
+		Evidence: Evidence{ID: s.next(), TestID: testID, Step: step, Name: safe, ContentType: ctype, Size: len(data), At: time.Now().UTC()},
+		data:     append([]byte(nil), data...),
+	}
+	s.evid[rec.ID] = rec
+	return rec.Evidence, nil
+}
+
+func (s *Store) ListEvidence(testID int) ([]Evidence, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.test[testID]; !ok {
+		return nil, ErrNotFound
+	}
+	out := []Evidence{}
+	for _, e := range s.evid {
+		if e.TestID == testID {
+			out = append(out, e.Evidence)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
+func (s *Store) GetEvidence(id int) (Evidence, []byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e, ok := s.evid[id]
+	if !ok {
+		return Evidence{}, nil, ErrNotFound
+	}
+	return e.Evidence, append([]byte(nil), e.data...), nil
+}
+
+func (s *Store) DeleteEvidence(id int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.evid[id]; !ok {
+		return ErrNotFound
+	}
+	delete(s.evid, id)
+	return nil
 }

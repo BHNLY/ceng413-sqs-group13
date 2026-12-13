@@ -295,6 +295,7 @@ function testsPanel(r) {
     wrap.append(
       el("h3", {}, `Test #${t.id}: ${t.title} `, badge(t.status)),
       tbl,
+      evidenceBlock(t),
       el("div", { class: "row" },
         ...(can("design") ? [el("button", { class: "small", onclick: () => run(async () => { await api("POST", `/api/tests/${t.id}/copy`); await loadReqs(); }) }, "Copy"),
       el("button", { class: "small", onclick: () => editTest(t, wrap) }, "Edit steps")] : []),
@@ -316,6 +317,57 @@ function testsPanel(r) {
   if (can("design")) wrap.append(f);
   return wrap;
 }
+const MAX_EVIDENCE = 2 * 1024 * 1024;
+const fmtSize = (n) => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : (n / 1048576).toFixed(1) + " MB";
+function authHeaders() {
+  const tok = sessionStorage.getItem("token");
+  return tok ? { Authorization: "Bearer " + tok } : {};
+}
+async function downloadEvidence(ev) {
+  const res = await fetch(`/api/evidence/${ev.id}`, { headers: authHeaders() });
+  if (!res.ok) throw new Error("Download failed");
+  const url = URL.createObjectURL(await res.blob());
+  const a = el("a", { href: url, download: ev.name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+function evidenceBlock(t) {
+  const box = el("div", { class: "evidence" }, el("h3", {}, "Evidence"));
+  const list = el("div", { class: "muted" }, "Loading...");
+  box.append(list);
+  async function refresh() {
+    const items = await api("GET", `/api/tests/${t.id}/evidence`);
+    list.replaceChildren();
+    if (!items.length) { list.textContent = "No files attached."; return; }
+    for (const ev of items) {
+      list.append(el("div", { class: "row" },
+        el("span", {}, `Step ${ev.step + 1}: ${ev.name} (${fmtSize(ev.size)}) `),
+        el("button", { class: "small", onclick: () => run(() => downloadEvidence(ev)) }, "Download"),
+        ...(can("run") ? [el("button", { class: "small", onclick: () => run(async () => {
+          if (confirm("Delete this file?")) { await api("DELETE", `/api/evidence/${ev.id}`); await refresh(); } }) }, "Delete")] : [])));
+    }
+  }
+  run(refresh);
+  if (can("run")) {
+    const stepSel = el("select", { name: "step", "aria-label": "Step" },
+      ...(t.steps || []).map((_, i) => el("option", { value: i }, `Step ${i + 1}`)));
+    const file = el("input", { type: "file", name: "file", accept: ".png,.jpg,.jpeg,.gif,.pdf,.txt", required: "" });
+    box.append(el("form", { class: "row", onsubmit: (e) => { e.preventDefault(); run(async () => {
+        const f = file.files[0];
+        if (!f) return;
+        if (f.size > MAX_EVIDENCE) throw new Error("File is larger than the 2 MiB limit");
+        const fd = new FormData(); fd.append("file", f);
+        const res = await fetch(`/api/tests/${t.id}/steps/${stepSel.value}/evidence`, { method: "POST", headers: authHeaders(), body: fd });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) { showLogin(); throw new Error("Please sign in."); }
+        if (!res.ok) throw new Error(data.error || "Upload failed");
+        e.target.reset(); await refresh(); }); } },
+      stepSel, file, el("button", { class: "small primary" }, "Attach"),
+      el("span", { class: "muted" }, "png, jpg, gif, pdf or txt, up to 2 MB")));
+  }
+  return box;
+}
+
 function editTest(t, wrap) {
   const text = (t.steps || []).map((x) => x.expected ? `${x.action} | ${x.expected}` : x.action).join("\n");
   const f = el("form", { onsubmit: (ev) => { ev.preventDefault(); run(async () => {

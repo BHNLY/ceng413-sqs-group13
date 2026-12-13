@@ -5,6 +5,8 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"io"
+	"mime"
 	"net/http"
 	"strconv"
 
@@ -57,6 +59,10 @@ func NewWithAuth(st tracker.Repository, au *Auth) http.Handler {
 	route("POST /api/tests/{id}/copy", designer, a.copyTest)
 	route("PUT /api/tests/{id}/steps/{n}", executor, a.setResult)
 	route("GET /api/tests/{id}/history", anyRole, a.history)
+	route("POST /api/tests/{id}/steps/{n}/evidence", executor, a.uploadEvidence)
+	route("GET /api/tests/{id}/evidence", anyRole, a.listEvidence)
+	route("GET /api/evidence/{id}", anyRole, a.downloadEvidence)
+	route("DELETE /api/evidence/{id}", executor, a.byID(func(w http.ResponseWriter, r *http.Request, id int) error { return st.DeleteEvidence(id) }))
 	route("GET /api/projects/{id}/sprints", anyRole, a.listByID(func(id int) (any, error) { return st.ListSprints(id) }))
 	route("POST /api/projects/{id}/sprints", managers, a.createSprint)
 	route("PUT /api/sprints/{id}/state", managers, a.sprintState)
@@ -469,4 +475,88 @@ func (a *API) updateTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	write(w, 200, t)
+}
+
+// uploadEvidence accepts one multipart file field named "file". The size cap is
+// enforced while reading, and the type is checked from the file bytes.
+func (a *API) uploadEvidence(w http.ResponseWriter, r *http.Request) {
+	id, err := pathInt(r, "id")
+	var n int
+	if err == nil {
+		n, err = pathInt(r, "n")
+	}
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, tracker.MaxEvidenceBytes+(64<<10))
+	if err := r.ParseMultipartForm(tracker.MaxEvidenceBytes + (64 << 10)); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			write(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "file is larger than the 2 MiB limit"})
+			return
+		}
+		fail(w, tracker.ErrInvalid)
+		return
+	}
+	f, hdr, err := r.FormFile("file")
+	if err != nil {
+		fail(w, tracker.ErrInvalid)
+		return
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, tracker.MaxEvidenceBytes+1))
+	if err != nil {
+		fail(w, tracker.ErrInvalid)
+		return
+	}
+	if len(data) > tracker.MaxEvidenceBytes {
+		write(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "file is larger than the 2 MiB limit"})
+		return
+	}
+	ev, err := a.st.AddEvidence(id, n, hdr.Filename, data)
+	if errors.Is(err, tracker.ErrInvalid) {
+		write(w, http.StatusBadRequest, map[string]string{"error": "file rejected: use png, jpg, gif, pdf or txt up to 2 MiB, a valid step, and at most 20 files per test"})
+		return
+	}
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	write(w, 201, ev)
+}
+
+func (a *API) listEvidence(w http.ResponseWriter, r *http.Request) {
+	id, err := pathInt(r, "id")
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	out, err := a.st.ListEvidence(id)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	write(w, 200, out)
+}
+
+// downloadEvidence always sends the file as an attachment with a locked-down
+// policy, so an uploaded file can never run as a page in our origin.
+func (a *API) downloadEvidence(w http.ResponseWriter, r *http.Request) {
+	id, err := pathInt(r, "id")
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	ev, data, err := a.st.GetEvidence(id)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", ev.ContentType)
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": ev.Name}))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	_, _ = w.Write(data)
 }

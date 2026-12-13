@@ -79,6 +79,7 @@
     <button class="small primary">Sign in</button>
   </form>
   <span id="who" class="muted hidden"></span>
+  <button type="button" id="logout" class="small ghost hidden">Sign out</button>
   <button type="button" id="theme" class="small ghost" aria-label="Switch light or dark theme">Dark</button>
 </div>
 <main>
@@ -174,6 +175,7 @@ function showLogin() {
   state.role = "";
   $("#login").classList.remove("hidden");
   $("#who").classList.add("hidden");
+  $("#logout").classList.add("hidden");
   for (const id of ["#newproject", "#f-epic", "#f-req", "#f-sprint"]) $(id).classList.add("hidden");
 }
 async function whoami() {
@@ -182,6 +184,7 @@ async function whoami() {
   $("#login").classList.add("hidden");
   $("#who").textContent = me.auth ? `${me.name} (${me.role})` : "auth off (local)";
   $("#who").classList.remove("hidden");
+  $("#logout").classList.toggle("hidden", !me.auth);
   const show = (sel, ok) => $(sel).classList.toggle("hidden", !ok);
   show("#newproject", can("project"));
   show("#f-epic", can("design"));
@@ -487,6 +490,9 @@ applyTheme(localStorage.getItem("theme") || (matchMedia("(prefers-color-scheme: 
 $("#theme").addEventListener("click", () => {
   const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
   localStorage.setItem("theme", t); applyTheme(t); });
+$("#logout").addEventListener("click", () => {
+  sessionStorage.removeItem("token"); state.project = 0; state.sprint = 0; state.openReq = 0;
+  $("#project").replaceChildren(); $("#err").textContent = ""; showLogin(); run(loadAll); });
 $("#login").addEventListener("submit", (e) => { e.preventDefault(); run(async () => {
   sessionStorage.setItem("token", $("#token").value.trim()); $("#token").value = ""; await whoami(); await loadProjects(); }); });
 run(async () => { await whoami(); await loadProjects(); });

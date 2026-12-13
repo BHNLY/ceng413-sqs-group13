@@ -1,0 +1,5 @@
+.git
+.env*
+.local.env
+.vibehub/samples/
+*.md

@@ -55,11 +55,11 @@ func OpenPG(ctx context.Context, dsn string) (*PGStore, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	if err := db.PingContext(ctx); err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, fmt.Errorf("ping: %w", err)
 	}
 	if _, err := db.ExecContext(ctx, schema); err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, fmt.Errorf("schema: %w", err)
 	}
 	return &PGStore{db: db}, nil
@@ -199,7 +199,7 @@ func (s *PGStore) UpdateRequirement(id int, r Requirement) (Requirement, error) 
 	if n, _ := res.RowsAffected(); n == 0 {
 		return Requirement{}, ErrNotFound
 	}
-	v, err := s.requirementViews(c, "id=$1", id)
+	v, err := s.requirementViews(c, id, 0, 0)
 	if err != nil || len(v) == 0 {
 		return Requirement{}, err
 	}
@@ -207,9 +207,12 @@ func (s *PGStore) UpdateRequirement(id int, r Requirement) (Requirement, error) 
 }
 
 // requirementViews loads requirements matching the WHERE clause together with tests and derived statuses.
-func (s *PGStore) requirementViews(c context.Context, where string, args ...any) ([]RequirementView, error) {
+// Exactly one of id, projectID may be non-zero; epicID narrows a project listing. Zero means "no filter".
+func (s *PGStore) requirementViews(c context.Context, id, projectID, epicID int) ([]RequirementView, error) {
 	rows, err := s.db.QueryContext(c, `SELECT id, project_id, epic_id, title, description, acceptance_criteria, priority
-		FROM requirements WHERE `+where+` ORDER BY id`, args...)
+		FROM requirements
+		WHERE ($1 = 0 OR id = $1) AND ($2 = 0 OR project_id = $2) AND ($3 = 0 OR epic_id = $3)
+		ORDER BY id`, id, projectID, epicID)
 	if err != nil {
 		return nil, err
 	}
@@ -229,7 +232,7 @@ func (s *PGStore) requirementViews(c context.Context, where string, args ...any)
 		return nil, err
 	}
 	for i := range views {
-		tests, err := s.testsOf(c, "requirement_id=$1", views[i].ID)
+		tests, err := s.testsOf(c, 0, views[i].ID)
 		if err != nil {
 			return nil, err
 		}
@@ -243,8 +246,9 @@ func (s *PGStore) requirementViews(c context.Context, where string, args ...any)
 	return views, nil
 }
 
-func (s *PGStore) testsOf(c context.Context, where string, arg int) ([]TestView, error) {
-	rows, err := s.db.QueryContext(c, "SELECT id, requirement_id, title FROM tests WHERE "+where+" ORDER BY id", arg)
+// Zero means "no filter on this column".
+func (s *PGStore) testsOf(c context.Context, id, reqID int) ([]TestView, error) {
+	rows, err := s.db.QueryContext(c, "SELECT id, requirement_id, title FROM tests WHERE ($1 = 0 OR id = $1) AND ($2 = 0 OR requirement_id = $2) ORDER BY id", id, reqID)
 	if err != nil {
 		return nil, err
 	}
@@ -252,12 +256,12 @@ func (s *PGStore) testsOf(c context.Context, where string, arg int) ([]TestView,
 	for rows.Next() {
 		var t TestView
 		if err := rows.Scan(&t.ID, &t.RequirementID, &t.Title); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return nil, err
 		}
 		tests = append(tests, t)
 	}
-	rows.Close()
+	_ = rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
@@ -273,14 +277,14 @@ func (s *PGStore) testsOf(c context.Context, where string, arg int) ([]TestView,
 			var st Step
 			var r string
 			if err := srows.Scan(&st.Action, &st.Expected, &r); err != nil {
-				srows.Close()
+				_ = srows.Close()
 				return nil, err
 			}
 			st.Result = Result(r)
 			t.Steps = append(t.Steps, st)
 			res = append(res, st.Result)
 		}
-		srows.Close()
+		_ = srows.Close()
 		if err := srows.Err(); err != nil {
 			return nil, err
 		}
@@ -293,12 +297,7 @@ func (s *PGStore) testsOf(c context.Context, where string, arg int) ([]TestView,
 func (s *PGStore) ListRequirements(projectID, epicID int, status ReqStatus) ([]RequirementView, error) {
 	c, cancel := ctx()
 	defer cancel()
-	where, args := "project_id=$1", []any{projectID}
-	if epicID != 0 {
-		where += " AND epic_id=$2"
-		args = append(args, epicID)
-	}
-	all, err := s.requirementViews(c, where, args...)
+	all, err := s.requirementViews(c, 0, projectID, epicID)
 	if err != nil || status == "" {
 		return all, err
 	}
@@ -314,7 +313,7 @@ func (s *PGStore) ListRequirements(projectID, epicID int, status ReqStatus) ([]R
 func (s *PGStore) GetRequirement(id int) (RequirementView, error) {
 	c, cancel := ctx()
 	defer cancel()
-	v, err := s.requirementViews(c, "id=$1", id)
+	v, err := s.requirementViews(c, id, 0, 0)
 	if err != nil {
 		return RequirementView{}, err
 	}
@@ -343,7 +342,7 @@ func (s *PGStore) insertTest(c context.Context, reqID int, title string, steps [
 }
 
 func (s *PGStore) oneTest(c context.Context, id int) (TestView, error) {
-	t, err := s.testsOf(c, "id=$1", id)
+	t, err := s.testsOf(c, id, 0)
 	if err != nil {
 		return TestView{}, err
 	}
@@ -486,12 +485,12 @@ func (s *PGStore) ListSprints(projectID int) ([]Sprint, error) {
 	for rows.Next() {
 		var id int
 		if err := rows.Scan(&id); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return nil, err
 		}
 		ids = append(ids, id)
 	}
-	rows.Close()
+	_ = rows.Close()
 	sort.Ints(ids)
 	out := []Sprint{}
 	for _, id := range ids {
@@ -558,7 +557,7 @@ func (s *PGStore) SprintBoard(id int) (Board, error) {
 	}
 	b := Board{Sprint: sp, Requirements: []RequirementView{}, Counts: map[ReqStatus]int{ReqWaiting: 0, ReqVerified: 0, ReqFailed: 0}}
 	for _, rid := range sp.RequirementIDs {
-		v, err := s.requirementViews(c, "id=$1", rid)
+		v, err := s.requirementViews(c, rid, 0, 0)
 		if err != nil {
 			return Board{}, err
 		}

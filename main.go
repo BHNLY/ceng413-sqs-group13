@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -15,9 +16,13 @@ import (
 )
 
 func main() {
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8080"
+	port := 8080
+	if v := os.Getenv("PORT"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 65535 {
+			log.Fatal("PORT must be a number between 1 and 65535")
+		}
+		port = n
 	}
 	var repo tracker.Repository
 	if dsn := os.Getenv("DATABASE_URL"); dsn != "" {
@@ -43,13 +48,13 @@ func main() {
 		log.Print("auth: DISABLED (AUTH_USERS not set), every caller acts as manager")
 	}
 	srv := &http.Server{
-		Addr:              ":" + port,
+		Addr:              ":" + strconv.Itoa(port),
 		Handler:           server.NewWithAuth(repo, au),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
 	go func() {
-		log.Printf("listening on :%s", port)
+		log.Printf("listening on :%d", port)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatal(err)
 		}

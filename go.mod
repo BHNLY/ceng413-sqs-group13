@@ -1,6 +1,6 @@
 module github.com/BHNLY/ceng413-sqs-group13
 
-go 1.26
+go 1.26.12
 
 require github.com/jackc/pgx/v5 v5.13.0
 

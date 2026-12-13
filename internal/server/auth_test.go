@@ -22,7 +22,7 @@ func authedHandler(t *testing.T) http.Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewWithAuth(tracker.NewStore(), au)
+	return NewWithAuth(tracker.NewStore(), au, nil)
 }
 
 func as(t *testing.T, h http.Handler, token, method, path, body string) int {

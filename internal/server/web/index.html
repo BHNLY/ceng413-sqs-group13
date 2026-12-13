@@ -139,6 +139,8 @@
           <option value="">all</option><option value="waiting_for_tests">waiting for tests</option>
           <option value="verified">verified</option><option value="failed">failed</option></select></label>
       </div>
+      <div class="row" style="margin-top:.5rem"><button type="button" id="ai-prio-btn" class="small hidden">AI: suggest priorities</button></div>
+      <div id="ai-prio"></div>
       <div id="reqs"></div>
     </div>
   </div>
@@ -164,7 +166,7 @@
 <script>
 "use strict";
 const $ = (s) => document.querySelector(s);
-const state = { project: 0, epics: [], sprint: 0, openReq: 0, role: "" };
+const state = { project: 0, epics: [], sprint: 0, openReq: 0, role: "", ai: false };
 const CAN = {
   manager: { project: 1, sprint: 1, design: 1, run: 1 },
   analyst: { design: 1 },
@@ -185,6 +187,8 @@ async function whoami() {
   $("#who").textContent = me.auth ? `${me.name} (${me.role})` : "auth off (local)";
   $("#who").classList.remove("hidden");
   $("#logout").classList.toggle("hidden", !me.auth);
+  try { state.ai = (await api("GET", "/api/ai/status")).enabled === true; } catch { state.ai = false; }
+  $("#ai-prio-btn").classList.toggle("hidden", !(state.ai && can("design")));
   const show = (sel, ok) => $(sel).classList.toggle("hidden", !ok);
   show("#newproject", can("project"));
   show("#f-epic", can("design"));
@@ -317,6 +321,7 @@ function testsPanel(r) {
     el("input", { name: "title", placeholder: "Test title", required: "" }),
     el("textarea", { name: "steps", placeholder: "One step per line: action | expected result", required: "" }),
     el("button", { class: "primary" }, "Add test"));
+  if (can("design") && state.ai) wrap.append(draftBlock(r));
   if (can("design")) wrap.append(f);
   return wrap;
 }
@@ -369,6 +374,62 @@ function evidenceBlock(t) {
       el("span", { class: "muted" }, "png, jpg, gif, pdf or txt, up to 2 MB")));
   }
   return box;
+}
+
+// ---- AI proposals: the page only shows them; accepting goes through the normal API with the user's own role ----
+function aiCard(title, body, onAccept, onReject) {
+  const card = el("div", { class: "item" }, el("div", { class: "muted" }, "AI suggestion"), el("strong", {}, title), body);
+  card.append(el("div", { class: "row" },
+    el("button", { class: "small primary", onclick: () => run(async () => { await onAccept(); card.remove(); }) }, "Accept"),
+    el("button", { class: "small", onclick: () => { card.remove(); if (onReject) onReject(); } }, "Reject")));
+  return card;
+}
+async function suggestPriorities() {
+  const box = $("#ai-prio");
+  box.replaceChildren(el("p", { class: "muted" }, "Asking the AI..."));
+  try {
+    const r = await api("POST", `/api/projects/${state.project}/ai/priorities`);
+    box.replaceChildren();
+    if (!r.suggestions.length) { box.append(el("p", { class: "muted" }, "The AI suggests no priority changes.")); return; }
+    box.append(el("p", { class: "muted" }, `Proposals only (model ${r.model}). Nothing changes until you accept.`));
+    for (const x of r.suggestions) {
+      box.append(aiCard(`#${x.id} ${x.title}: priority P${x.current} to P${x.priority}`, el("div", { class: "muted" }, x.reason),
+        async () => {
+          const cur = await api("GET", `/api/requirements/${x.id}`);
+          await api("PUT", `/api/requirements/${x.id}`, { Title: cur.title, Description: cur.description, AcceptanceCriteria: cur.acceptance_criteria, Priority: x.priority });
+          await loadReqs(); }));
+    }
+  } catch (e) { box.replaceChildren(); throw e; }
+}
+function draftBlock(r) {
+  const box = el("div");
+  box.append(el("button", { class: "small", type: "button", onclick: () => run(async () => {
+    const out = el("div", { class: "muted" }, "Asking the AI...");
+    box.replaceChildren(box.firstChild, out);
+    try {
+      const d = await api("POST", `/api/requirements/${r.id}/ai/test-drafts`);
+      out.replaceChildren();
+      if (!d.drafts.length) { out.textContent = "The AI had no draft to offer."; return; }
+      out.append(el("p", { class: "muted" }, `Drafts only (model ${d.model}). Nothing is saved until you accept.`));
+      for (const t of d.drafts) {
+        const list = el("ol", {}, ...t.steps.map((s) => el("li", {}, `${s.action}` + (s.expected ? ` | expected: ${s.expected}` : ""))));
+        out.append(aiCard(t.title, list, async () => {
+          await api("POST", `/api/requirements/${r.id}/tests`, { Title: t.title, Steps: t.steps.map((s) => ({ action: s.action, expected: s.expected })) });
+          await loadReqs(); }));
+      }
+    } catch (e) { out.remove(); throw e; }
+  }) }, "AI: draft test cases"));
+  return box;
+}
+async function sprintSummary(id) {
+  const out = $("#board");
+  const box = el("div", { class: "item" }, el("div", { class: "muted" }, "AI summary, asking..."));
+  out.prepend(box);
+  try {
+    const r = await api("POST", `/api/sprints/${id}/ai/summary`);
+    box.replaceChildren(el("div", { class: "muted" }, `AI summary (model ${r.model}), a proposal for you to read`), el("p", {}, r.summary),
+      el("button", { class: "small", onclick: () => box.remove() }, "Dismiss"));
+  } catch (e) { box.remove(); throw e; }
 }
 
 function editTest(t, wrap) {
@@ -430,7 +491,8 @@ async function loadSprints() {
     stateSel.disabled = !can("sprint");
     box.append(el("div", { class: "item row" },
       el("strong", {}, s.name), el("span", { class: "muted" }, `${(s.requirement_ids || []).length} requirement(s)`), stateSel,
-      el("button", { class: "small", onclick: () => run(() => loadBoard(s.id)) }, "Open board")));
+      el("button", { class: "small", onclick: () => run(() => loadBoard(s.id)) }, "Open board"),
+      ...(state.ai ? [el("button", { class: "small", onclick: () => run(async () => { await loadBoard(s.id); await sprintSummary(s.id); }) }, "AI summary")] : [])));
   }
   if (!ss.length) box.append(el("p", { class: "muted" }, "No sprints."));
   if (state.sprint && ss.some((s) => s.id === state.sprint)) await loadBoard(state.sprint);
@@ -477,6 +539,7 @@ $("#f-req").addEventListener("submit", (e) => { e.preventDefault(); run(async ()
   e.target.reset(); await loadReqs(); }); });
 $("#f-sprint").addEventListener("submit", (e) => { e.preventDefault(); run(async () => {
   await api("POST", `/api/projects/${state.project}/sprints`, { Name: formData(e.target).name }); e.target.reset(); await loadSprints(); }); });
+$("#ai-prio-btn").addEventListener("click", () => run(suggestPriorities));
 $("#flt-epic").addEventListener("change", () => run(loadReqs));
 $("#flt-status").addEventListener("change", () => run(loadReqs));
 $("#tabs").addEventListener("click", (e) => {

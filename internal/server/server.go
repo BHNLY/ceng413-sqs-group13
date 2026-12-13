@@ -10,16 +10,20 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/BHNLY/ceng413-sqs-group13/internal/ai"
 	"github.com/BHNLY/ceng413-sqs-group13/internal/tracker"
 )
 
 //go:embed web/index.html
 var indexHTML []byte
 
-type API struct{ st tracker.Repository }
+type API struct {
+	st tracker.Repository
+	ai ai.Assistant // nil when AI is not enabled for the service
+}
 
 // New builds the HTTP handler in open mode (no login). Use NewWithAuth in production.
-func New(st tracker.Repository) http.Handler { return NewWithAuth(st, nil) }
+func New(st tracker.Repository) http.Handler { return NewWithAuth(st, nil, nil) }
 
 var (
 	anyRole  = []Role{Manager, Analyst, QA}
@@ -30,8 +34,8 @@ var (
 
 // NewWithAuth builds the HTTP handler. Health probes and the static page need
 // no login; every /api route requires a token and a role that is allowed.
-func NewWithAuth(st tracker.Repository, au *Auth) http.Handler {
-	a := &API{st: st}
+func NewWithAuth(st tracker.Repository, au *Auth, assistant ai.Assistant) http.Handler {
+	a := &API{st: st, ai: assistant}
 	m := http.NewServeMux()
 	m.HandleFunc("GET /healthz", ok)
 	m.HandleFunc("GET /readyz", ok)
@@ -69,6 +73,7 @@ func NewWithAuth(st tracker.Repository, au *Auth) http.Handler {
 	route("PUT /api/sprints/{id}/requirements/{rid}", managers, a.sprintAdd)
 	route("DELETE /api/sprints/{id}/requirements/{rid}", managers, a.sprintRemove)
 	route("GET /api/sprints/{id}/board", anyRole, a.board)
+	a.aiRoutes(m, au)
 	return m
 }
 

@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/BHNLY/ceng413-sqs-group13/internal/ai"
 	"github.com/BHNLY/ceng413-sqs-group13/internal/server"
 	"github.com/BHNLY/ceng413-sqs-group13/internal/tracker"
 )
@@ -47,9 +48,15 @@ func main() {
 	} else {
 		log.Print("auth: DISABLED (AUTH_USERS not set), every caller acts as manager")
 	}
+	assistant := ai.FromEnv()
+	if assistant != nil {
+		log.Printf("ai: enabled (model %s)", assistant.Model())
+	} else {
+		log.Print("ai: disabled (VK_LLM_API_KEY not set)")
+	}
 	srv := &http.Server{
 		Addr:              ":" + strconv.Itoa(port),
-		Handler:           server.NewWithAuth(repo, au),
+		Handler:           server.NewWithAuth(repo, au, assistant),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

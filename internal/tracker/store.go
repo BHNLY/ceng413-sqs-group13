@@ -95,7 +95,7 @@ func (s *Store) CreateProject(name string) (Project, error) {
 	return *p, nil
 }
 
-func (s *Store) ListProjects() []Project {
+func (s *Store) ListProjects() ([]Project, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := []Project{}
@@ -103,7 +103,7 @@ func (s *Store) ListProjects() []Project {
 		out = append(out, *p)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
-	return out
+	return out, nil
 }
 
 func (s *Store) ArchiveProject(id int) error {
@@ -131,7 +131,7 @@ func (s *Store) CreateEpic(projectID int, title string, priority int) (Epic, err
 	return *e, nil
 }
 
-func (s *Store) ListEpics(projectID int) []Epic {
+func (s *Store) ListEpics(projectID int) ([]Epic, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := []Epic{}
@@ -143,7 +143,7 @@ func (s *Store) ListEpics(projectID int) []Epic {
 	sort.Slice(out, func(i, j int) bool {
 		return out[i].Priority < out[j].Priority || (out[i].Priority == out[j].Priority && out[i].ID < out[j].ID)
 	})
-	return out
+	return out, nil
 }
 
 func (s *Store) CreateRequirement(r Requirement) (Requirement, error) {
@@ -217,7 +217,7 @@ func (s *Store) reqViewLocked(r *Requirement) RequirementView {
 }
 
 // ListRequirements filters by epic (0 = any) and derived status ("" = any).
-func (s *Store) ListRequirements(projectID, epicID int, status ReqStatus) []RequirementView {
+func (s *Store) ListRequirements(projectID, epicID int, status ReqStatus) ([]RequirementView, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := []RequirementView{}
@@ -231,7 +231,7 @@ func (s *Store) ListRequirements(projectID, epicID int, status ReqStatus) []Requ
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
-	return out
+	return out, nil
 }
 
 func (s *Store) GetRequirement(id int) (RequirementView, error) {
@@ -317,7 +317,7 @@ func (s *Store) CreateSprint(projectID int, name string) (Sprint, error) {
 	return *sp, nil
 }
 
-func (s *Store) ListSprints(projectID int) []Sprint {
+func (s *Store) ListSprints(projectID int) ([]Sprint, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := []Sprint{}
@@ -327,7 +327,7 @@ func (s *Store) ListSprints(projectID int) []Sprint {
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
-	return out
+	return out, nil
 }
 
 func (s *Store) SetSprintState(id int, state string) error {
@@ -405,3 +405,29 @@ func (s *Store) SprintBoard(id int) (Board, error) {
 	}
 	return b, nil
 }
+
+// Repository is the storage contract used by the HTTP layer.
+// Store (memory) and PGStore (Postgres) implement it.
+type Repository interface {
+	CreateProject(name string) (Project, error)
+	ListProjects() ([]Project, error)
+	ArchiveProject(id int) error
+	CreateEpic(projectID int, title string, priority int) (Epic, error)
+	ListEpics(projectID int) ([]Epic, error)
+	CreateRequirement(r Requirement) (Requirement, error)
+	UpdateRequirement(id int, r Requirement) (Requirement, error)
+	ListRequirements(projectID, epicID int, status ReqStatus) ([]RequirementView, error)
+	GetRequirement(id int) (RequirementView, error)
+	CreateTest(reqID int, title string, steps []Step) (TestView, error)
+	CopyTest(id int) (TestView, error)
+	SetStepResult(testID, step int, r Result) (TestView, error)
+	History(testID int) ([]HistoryEntry, error)
+	CreateSprint(projectID int, name string) (Sprint, error)
+	ListSprints(projectID int) ([]Sprint, error)
+	SetSprintState(id int, state string) error
+	AddToSprint(sprintID, reqID int) error
+	RemoveFromSprint(sprintID, reqID int) error
+	SprintBoard(id int) (Board, error)
+}
+
+var _ Repository = (*Store)(nil)

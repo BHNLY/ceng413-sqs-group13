@@ -10,23 +10,20 @@ import (
 	"github.com/BHNLY/ceng413-sqs-group13/internal/tracker"
 )
 
-type API struct{ st *tracker.Store }
+type API struct{ st tracker.Repository }
 
 // New builds the HTTP handler. Health probes are registered first (no auth).
-func New(st *tracker.Store) http.Handler {
+func New(st tracker.Repository) http.Handler {
 	a := &API{st: st}
 	m := http.NewServeMux()
 	m.HandleFunc("GET /healthz", ok)
 	m.HandleFunc("GET /readyz", ok)
 	m.HandleFunc("GET /{$}", a.index)
 
-	m.HandleFunc("GET /api/projects", func(w http.ResponseWriter, r *http.Request) { write(w, 200, st.ListProjects()) })
+	m.HandleFunc("GET /api/projects", a.list(func(*http.Request) (any, error) { return st.ListProjects() }))
 	m.HandleFunc("POST /api/projects", a.createProject)
 	m.HandleFunc("POST /api/projects/{id}/archive", a.byID(func(w http.ResponseWriter, r *http.Request, id int) error { return st.ArchiveProject(id) }))
-	m.HandleFunc("GET /api/projects/{id}/epics", a.byID(func(w http.ResponseWriter, r *http.Request, id int) error {
-		write(w, 200, st.ListEpics(id))
-		return nil
-	}))
+	m.HandleFunc("GET /api/projects/{id}/epics", a.listByID(func(id int) (any, error) { return st.ListEpics(id) }))
 	m.HandleFunc("POST /api/projects/{id}/epics", a.createEpic)
 	m.HandleFunc("GET /api/projects/{id}/requirements", a.listRequirements)
 	m.HandleFunc("POST /api/epics/{id}/requirements", a.createRequirement)
@@ -36,10 +33,7 @@ func New(st *tracker.Store) http.Handler {
 	m.HandleFunc("POST /api/tests/{id}/copy", a.copyTest)
 	m.HandleFunc("PUT /api/tests/{id}/steps/{n}", a.setResult)
 	m.HandleFunc("GET /api/tests/{id}/history", a.history)
-	m.HandleFunc("GET /api/projects/{id}/sprints", a.byID(func(w http.ResponseWriter, r *http.Request, id int) error {
-		write(w, 200, st.ListSprints(id))
-		return nil
-	}))
+	m.HandleFunc("GET /api/projects/{id}/sprints", a.listByID(func(id int) (any, error) { return st.ListSprints(id) }))
 	m.HandleFunc("POST /api/projects/{id}/sprints", a.createSprint)
 	m.HandleFunc("PUT /api/sprints/{id}/state", a.sprintState)
 	m.HandleFunc("PUT /api/sprints/{id}/requirements/{rid}", a.sprintAdd)
@@ -84,6 +78,33 @@ func decode(r *http.Request, v any) error {
 		return tracker.ErrInvalid
 	}
 	return nil
+}
+
+func (a *API) list(f func(*http.Request) (any, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		out, err := f(r)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		write(w, 200, out)
+	}
+}
+
+func (a *API) listByID(f func(int) (any, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := pathInt(r, "id")
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		out, err := f(id)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		write(w, 200, out)
+	}
 }
 
 // byID wraps handlers that only need the {id} path value and return no body (204) unless they write one.
@@ -158,7 +179,12 @@ func (a *API) listRequirements(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	epic, _ := strconv.Atoi(r.URL.Query().Get("epic"))
-	write(w, 200, a.st.ListRequirements(id, epic, tracker.ReqStatus(r.URL.Query().Get("status"))))
+	out, err := a.st.ListRequirements(id, epic, tracker.ReqStatus(r.URL.Query().Get("status")))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	write(w, 200, out)
 }
 
 func (a *API) createRequirement(w http.ResponseWriter, r *http.Request) {

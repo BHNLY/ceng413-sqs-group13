@@ -19,9 +19,22 @@ func main() {
 	if port == "" {
 		port = "8080"
 	}
+	var repo tracker.Repository
+	if dsn := os.Getenv("DATABASE_URL"); dsn != "" {
+		pg, err := tracker.OpenPG(context.Background(), dsn)
+		if err != nil {
+			log.Fatalf("database: %v", err)
+		}
+		defer pg.Close()
+		repo = pg
+		log.Print("storage: postgres")
+	} else {
+		repo = tracker.NewStore()
+		log.Print("storage: in-memory (DATABASE_URL not set)")
+	}
 	srv := &http.Server{
 		Addr:              ":" + port,
-		Handler:           server.New(tracker.NewStore()),
+		Handler:           server.New(repo),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

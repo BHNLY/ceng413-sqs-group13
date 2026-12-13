@@ -32,9 +32,19 @@ func main() {
 		repo = tracker.NewStore()
 		log.Print("storage: in-memory (DATABASE_URL not set)")
 	}
+	var au *server.Auth
+	if spec := os.Getenv("AUTH_USERS"); spec != "" {
+		var err error
+		if au, err = server.ParseUsers(spec); err != nil {
+			log.Fatalf("%v", err)
+		}
+		log.Print("auth: enabled")
+	} else {
+		log.Print("auth: DISABLED (AUTH_USERS not set), every caller acts as manager")
+	}
 	srv := &http.Server{
 		Addr:              ":" + port,
-		Handler:           server.New(repo),
+		Handler:           server.NewWithAuth(repo, au),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

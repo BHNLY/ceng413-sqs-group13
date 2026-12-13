@@ -16,33 +16,50 @@ var indexHTML []byte
 
 type API struct{ st tracker.Repository }
 
-// New builds the HTTP handler. Health probes are registered first (no auth).
-func New(st tracker.Repository) http.Handler {
+// New builds the HTTP handler in open mode (no login). Use NewWithAuth in production.
+func New(st tracker.Repository) http.Handler { return NewWithAuth(st, nil) }
+
+var (
+	anyRole  = []Role{Manager, Analyst, QA}
+	designer = []Role{Manager, Analyst} // writes requirements and test cases
+	executor = []Role{Manager, QA}      // records test results
+	managers = []Role{Manager}          // projects, sprints
+)
+
+// NewWithAuth builds the HTTP handler. Health probes and the static page need
+// no login; every /api route requires a token and a role that is allowed.
+func NewWithAuth(st tracker.Repository, au *Auth) http.Handler {
 	a := &API{st: st}
 	m := http.NewServeMux()
 	m.HandleFunc("GET /healthz", ok)
 	m.HandleFunc("GET /readyz", ok)
 	m.HandleFunc("GET /{$}", a.index)
 
-	m.HandleFunc("GET /api/projects", a.list(func(*http.Request) (any, error) { return st.ListProjects() }))
-	m.HandleFunc("POST /api/projects", a.createProject)
-	m.HandleFunc("POST /api/projects/{id}/archive", a.byID(func(w http.ResponseWriter, r *http.Request, id int) error { return st.ArchiveProject(id) }))
-	m.HandleFunc("GET /api/projects/{id}/epics", a.listByID(func(id int) (any, error) { return st.ListEpics(id) }))
-	m.HandleFunc("POST /api/projects/{id}/epics", a.createEpic)
-	m.HandleFunc("GET /api/projects/{id}/requirements", a.listRequirements)
-	m.HandleFunc("POST /api/epics/{id}/requirements", a.createRequirement)
-	m.HandleFunc("PUT /api/requirements/{id}", a.updateRequirement)
-	m.HandleFunc("GET /api/requirements/{id}", a.getRequirement)
-	m.HandleFunc("POST /api/requirements/{id}/tests", a.createTest)
-	m.HandleFunc("POST /api/tests/{id}/copy", a.copyTest)
-	m.HandleFunc("PUT /api/tests/{id}/steps/{n}", a.setResult)
-	m.HandleFunc("GET /api/tests/{id}/history", a.history)
-	m.HandleFunc("GET /api/projects/{id}/sprints", a.listByID(func(id int) (any, error) { return st.ListSprints(id) }))
-	m.HandleFunc("POST /api/projects/{id}/sprints", a.createSprint)
-	m.HandleFunc("PUT /api/sprints/{id}/state", a.sprintState)
-	m.HandleFunc("PUT /api/sprints/{id}/requirements/{rid}", a.sprintAdd)
-	m.HandleFunc("DELETE /api/sprints/{id}/requirements/{rid}", a.sprintRemove)
-	m.HandleFunc("GET /api/sprints/{id}/board", a.board)
+	route := func(pattern string, roles []Role, h http.HandlerFunc) { m.HandleFunc(pattern, au.guard(roles, h)) }
+	route("GET /api/me", anyRole, func(w http.ResponseWriter, r *http.Request) {
+		name, role, _ := au.identify(r)
+		write(w, 200, map[string]any{"name": name, "role": role, "auth": au != nil})
+	})
+
+	route("GET /api/projects", anyRole, a.list(func(*http.Request) (any, error) { return st.ListProjects() }))
+	route("POST /api/projects", managers, a.createProject)
+	route("POST /api/projects/{id}/archive", managers, a.byID(func(w http.ResponseWriter, r *http.Request, id int) error { return st.ArchiveProject(id) }))
+	route("GET /api/projects/{id}/epics", anyRole, a.listByID(func(id int) (any, error) { return st.ListEpics(id) }))
+	route("POST /api/projects/{id}/epics", designer, a.createEpic)
+	route("GET /api/projects/{id}/requirements", anyRole, a.listRequirements)
+	route("POST /api/epics/{id}/requirements", designer, a.createRequirement)
+	route("PUT /api/requirements/{id}", designer, a.updateRequirement)
+	route("GET /api/requirements/{id}", anyRole, a.getRequirement)
+	route("POST /api/requirements/{id}/tests", designer, a.createTest)
+	route("POST /api/tests/{id}/copy", designer, a.copyTest)
+	route("PUT /api/tests/{id}/steps/{n}", executor, a.setResult)
+	route("GET /api/tests/{id}/history", anyRole, a.history)
+	route("GET /api/projects/{id}/sprints", anyRole, a.listByID(func(id int) (any, error) { return st.ListSprints(id) }))
+	route("POST /api/projects/{id}/sprints", managers, a.createSprint)
+	route("PUT /api/sprints/{id}/state", managers, a.sprintState)
+	route("PUT /api/sprints/{id}/requirements/{rid}", managers, a.sprintAdd)
+	route("DELETE /api/sprints/{id}/requirements/{rid}", managers, a.sprintRemove)
+	route("GET /api/sprints/{id}/board", anyRole, a.board)
 	return m
 }
 

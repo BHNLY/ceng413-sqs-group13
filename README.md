@@ -1,6 +1,6 @@
 # ceng413-sqs-group13
 
-CENG413 term project: a tracker for requirements, sprints and tests (Go, standard library only).
+CENG413 term project: a tracker for requirements, sprints and tests (Go, Postgres).
 
 ## Run
 
@@ -12,6 +12,27 @@ go run .            # listens on PORT (default 8080)
 
 Health: `GET /healthz`, `GET /readyz`. API under `/api` (projects, epics, requirements, tests, sprints, sprint board).
 
+## Configuration (environment variables)
+
+| Variable | Meaning |
+|----------|---------|
+| `PORT` | HTTP port, default `8080` |
+| `DATABASE_URL` | Postgres connection string (VibeHub injects it). Unset: in-memory store, data lost on restart |
+| `AUTH_USERS` | Users as `name:role:token` separated by `;`. Roles: `manager`, `analyst`, `qa`. Tokens need 16+ characters. Unset: login is OFF and everyone acts as manager (local development only) |
+
+Example (use your own long random tokens, never commit them):
+`AUTH_USERS="pm:manager:<token1>;ba:analyst:<token2>;qa:qa:<token3>"`
+
+## Roles
+
+| Role | May do |
+|------|--------|
+| manager | everything: projects, sprints and board, plus all analyst and QA actions |
+| analyst | epics, requirements, test cases (create, copy), read everything |
+| qa | record test step results, read everything |
+
+No token gives 401, a role that may not do the action gives 403. The web page sends the token as `Authorization: Bearer <token>`; it is kept in the browser tab (sessionStorage) only.
+
 ## Status rules
 
 - A test fails if any step failed, passes if all steps passed, otherwise is not run.
@@ -19,10 +40,14 @@ Health: `GET /healthz`, `GET /readyz`. API under `/api` (projects, epics, requir
 
 ## Status
 
-Week 1 skeleton: in-memory store (data is lost on restart). Next: VibeHub Postgres (`DATABASE_URL`), UI screens, pipeline.
+Done: Postgres storage, web UI, roles and permissions, deployed on VibeHub. Next: CI pipeline with security check, evidence attachments, demo polish.
 
 ## AI use log
 
 | Tool | Task | What was changed | One mistake it made |
 |------|------|------------------|---------------------|
 | Claude Code | Initial skeleton, status rules, API, tests | – | – |
+| Claude Code | Postgres storage behind a Repository interface | – | – |
+| Claude Code | Web UI | UI sent step numbers from 1 but the API counts from 0, so results landed on the wrong step; fixed after testing in the browser | Off-by-one in step numbering |
+| Claude Code | Roles and permissions (auth.go) | Added token login, 401/403 and tests | – |
+| Claude Code | Docker image | Added `apk upgrade` after the image scan blocked a busybox CVE | Base image shipped a known HIGH CVE |

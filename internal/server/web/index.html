@@ -38,6 +38,11 @@
   <label class="row" style="color:#cfd6e2">Project
     <select id="project"></select>
   </label>
+  <form id="login" class="row hidden" style="margin-left:auto">
+    <input id="token" type="password" placeholder="Access token" autocomplete="off" style="width:12rem">
+    <button class="small">Sign in</button>
+  </form>
+  <span id="who" class="muted hidden" style="margin-left:auto;color:#cfd6e2"></span>
   <nav id="tabs">
     <button data-tab="reqs" aria-current="true">Requirements</button>
     <button data-tab="sprints" aria-current="false">Sprints &amp; board</button>
@@ -110,7 +115,31 @@
 <script>
 "use strict";
 const $ = (s) => document.querySelector(s);
-const state = { project: 0, epics: [], sprint: 0, openReq: 0 };
+const state = { project: 0, epics: [], sprint: 0, openReq: 0, role: "" };
+const CAN = {
+  manager: { project: 1, sprint: 1, design: 1, run: 1 },
+  analyst: { design: 1 },
+  qa: { run: 1 },
+};
+const can = (what) => !!(CAN[state.role] && CAN[state.role][what]);
+function showLogin() {
+  state.role = "";
+  $("#login").classList.remove("hidden");
+  $("#who").classList.add("hidden");
+  for (const id of ["#newproject", "#f-epic", "#f-req", "#f-sprint"]) $(id).classList.add("hidden");
+}
+async function whoami() {
+  const me = await api("GET", "/api/me");
+  state.role = me.role;
+  $("#login").classList.add("hidden");
+  $("#who").textContent = me.auth ? `${me.name} (${me.role})` : "auth off (local)";
+  $("#who").classList.remove("hidden");
+  const show = (sel, ok) => $(sel).classList.toggle("hidden", !ok);
+  show("#newproject", can("project"));
+  show("#f-epic", can("design"));
+  show("#f-req", can("design"));
+  show("#f-sprint", can("sprint"));
+}
 
 function el(tag, props, ...kids) {
   const e = document.createElement(tag);
@@ -125,13 +154,17 @@ function el(tag, props, ...kids) {
 const badge = (s) => el("span", { class: "badge " + s }, String(s).replaceAll("_", " "));
 
 async function api(method, url, body) {
+  const headers = body ? { "Content-Type": "application/json" } : {};
+  const tok = sessionStorage.getItem("token");
+  if (tok) headers.Authorization = "Bearer " + tok;
   const res = await fetch(url, {
     method,
-    headers: body ? { "Content-Type": "application/json" } : {},
+    headers,
     body: body ? JSON.stringify(body) : undefined,
   });
   if (res.status === 204) return null;
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401) { showLogin(); throw new Error(tok ? "Token not accepted, sign in again." : "Please sign in."); }
   if (!res.ok) throw new Error(data.error || res.statusText);
   return data;
 }
@@ -195,13 +228,14 @@ function testsPanel(r) {
       const sel = el("select", { onchange: (ev) => run(async () => { await api("PUT", `/api/tests/${t.id}/steps/${i}`, { Result: ev.target.value }); await loadReqs(); }) },
         el("option", { value: "" }, "not run"), el("option", { value: "passed" }, "passed"), el("option", { value: "failed" }, "failed"));
       sel.value = s.result || "";
+      sel.disabled = !can("run");
       tbl.append(el("tr", {}, el("td", {}, String(i + 1)), el("td", {}, s.action), el("td", {}, s.expected), el("td", {}, sel)));
     });
     wrap.append(
       el("h3", {}, `Test #${t.id}: ${t.title} `, badge(t.status)),
       tbl,
       el("div", { class: "row" },
-        el("button", { class: "small", onclick: () => run(async () => { await api("POST", `/api/tests/${t.id}/copy`); await loadReqs(); }) }, "Copy"),
+        ...(can("design") ? [el("button", { class: "small", onclick: () => run(async () => { await api("POST", `/api/tests/${t.id}/copy`); await loadReqs(); }) }, "Copy")] : []),
         el("button", { class: "small", onclick: () => run(() => showHistory(t.id, wrap)) }, "History")));
   }
   const f = el("form", { onsubmit: (ev) => { ev.preventDefault(); run(async () => {
@@ -217,7 +251,7 @@ function testsPanel(r) {
     el("input", { name: "title", placeholder: "Test title", required: "" }),
     el("textarea", { name: "steps", placeholder: "One step per line: action | expected result", required: "" }),
     el("button", { class: "primary" }, "Add test"));
-  wrap.append(f);
+  if (can("design")) wrap.append(f);
   return wrap;
 }
 async function showHistory(testId, wrap) {
@@ -235,6 +269,7 @@ async function loadSprints() {
     const stateSel = el("select", { onchange: (ev) => run(async () => { await api("PUT", `/api/sprints/${s.id}/state`, { State: ev.target.value }); await loadSprints(); }) },
       ...["planned", "active", "closed"].map((v) => el("option", { value: v }, v)));
     stateSel.value = s.state;
+    stateSel.disabled = !can("sprint");
     box.append(el("div", { class: "item row" },
       el("strong", {}, s.name), el("span", { class: "muted" }, `${(s.requirement_ids || []).length} requirement(s)`), stateSel,
       el("button", { class: "small", onclick: () => run(() => loadBoard(s.id)) }, "Open board")));
@@ -249,7 +284,7 @@ async function loadBoard(id) {
   const all = await api("GET", `/api/projects/${state.project}/requirements`);
   const inSprint = new Set(b.sprint.requirement_ids || []);
   const addable = all.filter((r) => !inSprint.has(r.id));
-  const add = el("form", { class: "row", onsubmit: (ev) => { ev.preventDefault(); run(async () => {
+  const add = !can("sprint") ? el("span") : el("form", { class: "row", onsubmit: (ev) => { ev.preventDefault(); run(async () => {
       const rid = formData(ev.target).rid;
       if (rid) { await api("PUT", `/api/sprints/${id}/requirements/${rid}`); await loadSprints(); }
     }); } },
@@ -260,7 +295,7 @@ async function loadBoard(id) {
     const col = el("div", { class: "col" }, el("strong", {}, `${st.replaceAll("_", " ")} (${(b.counts || {})[st] || 0})`));
     for (const r of b.requirements.filter((x) => x.status === st)) {
       col.append(el("div", { class: "item" }, `#${r.id} ${r.title} `,
-        el("button", { class: "small", onclick: () => run(async () => { await api("DELETE", `/api/sprints/${id}/requirements/${r.id}`); await loadSprints(); }) }, "Remove")));
+        ...(can("sprint") ? [el("button", { class: "small", onclick: () => run(async () => { await api("DELETE", `/api/sprints/${id}/requirements/${r.id}`); await loadSprints(); }) }, "Remove")] : [])));
     }
     cols.append(col);
   }
@@ -288,7 +323,9 @@ $("#tabs").addEventListener("click", (e) => {
   $("#tab-reqs").classList.toggle("hidden", t !== "reqs");
   $("#tab-sprints").classList.toggle("hidden", t !== "sprints");
 });
-run(() => loadProjects());
+$("#login").addEventListener("submit", (e) => { e.preventDefault(); run(async () => {
+  sessionStorage.setItem("token", $("#token").value.trim()); $("#token").value = ""; await whoami(); await loadProjects(); }); });
+run(async () => { await whoami(); await loadProjects(); });
 </script>
 </body>
 </html>

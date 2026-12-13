@@ -2,6 +2,7 @@
 package server
 
 import (
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -9,6 +10,9 @@ import (
 
 	"github.com/BHNLY/ceng413-sqs-group13/internal/tracker"
 )
+
+//go:embed web/index.html
+var indexHTML []byte
 
 type API struct{ st tracker.Repository }
 
@@ -382,10 +386,7 @@ func (a *API) board(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) index(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = w.Write([]byte(`<!doctype html><html lang="en"><meta charset="utf-8"><title>CENG413 SQS Group 13</title>
-<body style="font-family:system-ui;max-width:42rem;margin:3rem auto">
-<h1>Requirements, sprints and tests tracker</h1>
-<p>CENG413 term project, Group 13. The JSON API lives under <code>/api</code>.</p>
-<p><a href="/api/projects">Projects</a> · <a href="/healthz">Health</a></p>
-</body></html>`))
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = w.Write(indexHTML)
 }

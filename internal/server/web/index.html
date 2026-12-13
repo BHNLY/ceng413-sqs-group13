@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CENG413 SQS Group 13 - Tracker</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --line:#d9dde3; --ink:#1c2430; --mut:#5b6573; --ok:#1b7f3b; --bad:#b3261e; --wait:#8a6d00; --acc:#2456d6; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:var(--ink); color:#fff; padding:.7rem 1rem; display:flex; gap:1rem; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:1.05rem; margin:0; }
+  nav button { background:none; border:0; color:#cfd6e2; font:inherit; padding:.35rem .7rem; cursor:pointer; border-radius:6px; }
+  nav button[aria-current="true"] { background:#fff; color:var(--ink); }
+  main { max-width:64rem; margin:1rem auto; padding:0 1rem; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:.9rem 1rem; margin-bottom:.9rem; }
+  h2 { font-size:1.05rem; margin:.1rem 0 .6rem; }
+  h3 { font-size:.95rem; margin:.7rem 0 .3rem; }
+  form.row, .row { display:flex; gap:.5rem; flex-wrap:wrap; align-items:center; }
+  input, select, textarea, button { font:inherit; padding:.35rem .5rem; border:1px solid var(--line); border-radius:6px; background:#fff; color:inherit; }
+  textarea { width:100%; min-height:3.2rem; }
+  button.primary { background:var(--acc); color:#fff; border-color:var(--acc); cursor:pointer; }
+  button.small { padding:.15rem .5rem; cursor:pointer; }
+  .badge { display:inline-block; padding:.05rem .5rem; border-radius:999px; font-size:.78rem; border:1px solid currentColor; }
+  .verified, .passed { color:var(--ok); } .failed { color:var(--bad); } .waiting_for_tests, .not_run { color:var(--wait); }
+  .muted { color:var(--mut); font-size:.88rem; }
+  .err { color:var(--bad); min-height:1.2rem; }
+  table { border-collapse:collapse; width:100%; } td, th { border-bottom:1px solid var(--line); padding:.3rem .4rem; text-align:left; vertical-align:top; }
+  .cols { display:grid; grid-template-columns:repeat(3, 1fr); gap:.7rem; } @media (max-width:640px){ .cols{ grid-template-columns:1fr; } }
+  .col { background:#eef0f4; border-radius:8px; padding:.5rem; min-height:4rem; }
+  .item { background:#fff; border:1px solid var(--line); border-radius:6px; padding:.4rem .5rem; margin:.35rem 0; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Requirements, sprints &amp; tests</h1>
+  <label class="row" style="color:#cfd6e2">Project
+    <select id="project"></select>
+  </label>
+  <nav id="tabs">
+    <button data-tab="reqs" aria-current="true">Requirements</button>
+    <button data-tab="sprints" aria-current="false">Sprints &amp; board</button>
+  </nav>
+</header>
+<main>
+  <p id="err" class="err" role="alert"></p>
+
+  <section id="newproject" class="card">
+    <form class="row" id="f-project">
+      <input name="name" placeholder="New project name" required maxlength="120">
+      <button class="primary">Create project</button>
+      <button type="button" class="small" id="archive">Archive selected</button>
+    </form>
+  </section>
+
+  <div id="tab-reqs">
+    <div class="card">
+      <h2>Epics</h2>
+      <form class="row" id="f-epic">
+        <input name="title" placeholder="Epic title" required maxlength="120">
+        <label>Priority <select name="priority"><option>1</option><option>2</option><option>3</option></select></label>
+        <button class="primary">Add epic</button>
+      </form>
+      <div id="epics" class="muted"></div>
+    </div>
+
+    <div class="card">
+      <h2>New requirement</h2>
+      <form id="f-req">
+        <div class="row">
+          <select name="epic" id="req-epic" required></select>
+          <input name="title" placeholder="Title" required maxlength="160" style="flex:1">
+          <label>Priority <select name="priority"><option>1</option><option selected>2</option><option>3</option></select></label>
+        </div>
+        <textarea name="description" placeholder="Description"></textarea>
+        <textarea name="acceptance_criteria" placeholder="Acceptance criteria"></textarea>
+        <button class="primary">Add requirement</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>Requirements</h2>
+      <div class="row">
+        <label>Epic <select id="flt-epic"></select></label>
+        <label>Status <select id="flt-status">
+          <option value="">all</option><option value="waiting_for_tests">waiting for tests</option>
+          <option value="verified">verified</option><option value="failed">failed</option></select></label>
+      </div>
+      <div id="reqs"></div>
+    </div>
+  </div>
+
+  <div id="tab-sprints" class="hidden">
+    <div class="card">
+      <h2>Sprints</h2>
+      <form class="row" id="f-sprint">
+        <input name="name" placeholder="Sprint name" required maxlength="120">
+        <button class="primary">Create sprint</button>
+      </form>
+      <div id="sprints"></div>
+    </div>
+    <div class="card" id="board-card">
+      <h2 id="board-title">Board</h2>
+      <div id="board" class="muted">Select a sprint.</div>
+    </div>
+  </div>
+</main>
+
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const state = { project: 0, epics: [], sprint: 0, openReq: 0 };
+
+function el(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v);
+  }
+  for (const k of kids) e.append(k);
+  return e;
+}
+const badge = (s) => el("span", { class: "badge " + s }, String(s).replaceAll("_", " "));
+
+async function api(method, url, body) {
+  const res = await fetch(url, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (res.status === 204) return null;
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+async function run(fn) {
+  $("#err").textContent = "";
+  try { await fn(); } catch (e) { $("#err").textContent = e.message; }
+}
+const formData = (f) => Object.fromEntries(new FormData(f));
+
+async function loadProjects(select) {
+  const ps = (await api("GET", "/api/projects")).filter((p) => !p.archived);
+  const sel = $("#project");
+  sel.replaceChildren(...ps.map((p) => el("option", { value: p.id }, p.name)));
+  if (select) sel.value = select;
+  state.project = Number(sel.value) || 0;
+  await loadAll();
+}
+async function loadAll() {
+  if (!state.project) {
+    for (const id of ["#epics", "#reqs", "#sprints", "#board"]) $(id).replaceChildren();
+    return;
+  }
+  await loadEpics();
+  await Promise.all([loadReqs(), loadSprints()]);
+}
+async function loadEpics() {
+  state.epics = await api("GET", `/api/projects/${state.project}/epics`);
+  const opts = () => state.epics.map((e) => el("option", { value: e.id }, `${e.title} (P${e.priority})`));
+  $("#req-epic").replaceChildren(...opts());
+  const keep = $("#flt-epic").value;
+  $("#flt-epic").replaceChildren(el("option", { value: "" }, "all"), ...opts());
+  $("#flt-epic").value = keep;
+  $("#epics").textContent = state.epics.length ? state.epics.map((e) => `${e.title} (P${e.priority})`).join(" · ") : "No epics yet.";
+}
+async function loadReqs() {
+  const q = new URLSearchParams();
+  if ($("#flt-epic").value) q.set("epic", $("#flt-epic").value);
+  if ($("#flt-status").value) q.set("status", $("#flt-status").value);
+  const rs = await api("GET", `/api/projects/${state.project}/requirements?${q}`);
+  const box = $("#reqs");
+  box.replaceChildren();
+  if (!rs.length) { box.append(el("p", { class: "muted" }, "No requirements.")); return; }
+  for (const r of rs) box.append(reqCard(r));
+}
+function reqCard(r) {
+  const head = el("div", { class: "row" },
+    el("strong", {}, `#${r.id} ${r.title}`), badge(r.status), el("span", { class: "muted" }, `P${r.priority}`),
+    el("button", { class: "small", onclick: () => { state.openReq = state.openReq === r.id ? 0 : r.id; run(loadReqs); } },
+      state.openReq === r.id ? "Hide tests" : "Tests"));
+  const card = el("div", { class: "item" }, head);
+  if (r.description) card.append(el("div", { class: "muted" }, r.description));
+  if (r.acceptance_criteria) card.append(el("div", { class: "muted" }, "Acceptance: " + r.acceptance_criteria));
+  if (state.openReq === r.id) card.append(testsPanel(r));
+  return card;
+}
+function testsPanel(r) {
+  const wrap = el("div");
+  for (const t of r.tests || []) {
+    const tbl = el("table", {}, el("tr", {}, el("th", {}, "#"), el("th", {}, "Action"), el("th", {}, "Expected"), el("th", {}, "Result")));
+    (t.steps || []).forEach((s, i) => {
+      const sel = el("select", { onchange: (ev) => run(async () => { await api("PUT", `/api/tests/${t.id}/steps/${i}`, { Result: ev.target.value }); await loadReqs(); }) },
+        el("option", { value: "" }, "not run"), el("option", { value: "passed" }, "passed"), el("option", { value: "failed" }, "failed"));
+      sel.value = s.result || "";
+      tbl.append(el("tr", {}, el("td", {}, String(i + 1)), el("td", {}, s.action), el("td", {}, s.expected), el("td", {}, sel)));
+    });
+    wrap.append(
+      el("h3", {}, `Test #${t.id}: ${t.title} `, badge(t.status)),
+      tbl,
+      el("div", { class: "row" },
+        el("button", { class: "small", onclick: () => run(async () => { await api("POST", `/api/tests/${t.id}/copy`); await loadReqs(); }) }, "Copy"),
+        el("button", { class: "small", onclick: () => run(() => showHistory(t.id, wrap)) }, "History")));
+  }
+  const f = el("form", { onsubmit: (ev) => { ev.preventDefault(); run(async () => {
+      const d = formData(ev.target);
+      const steps = d.steps.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
+        const [action, expected = ""] = l.split("|").map((x) => x.trim());
+        return { action, expected };
+      });
+      await api("POST", `/api/requirements/${r.id}/tests`, { Title: d.title, Steps: steps });
+      await loadReqs();
+    }); } },
+    el("h3", {}, "New test case"),
+    el("input", { name: "title", placeholder: "Test title", required: "" }),
+    el("textarea", { name: "steps", placeholder: "One step per line: action | expected result", required: "" }),
+    el("button", { class: "primary" }, "Add test"));
+  wrap.append(f);
+  return wrap;
+}
+async function showHistory(testId, wrap) {
+  const h = await api("GET", `/api/tests/${testId}/history`);
+  const list = el("table", {}, el("tr", {}, el("th", {}, "Time"), el("th", {}, "Step"), el("th", {}, "Result")),
+    ...h.map((x) => el("tr", {}, el("td", {}, new Date(x.at).toLocaleString()), el("td", {}, String(x.step + 1)), el("td", {}, x.result || "not run"))));
+  wrap.append(el("h3", {}, `History of test #${testId}`), list);
+}
+
+async function loadSprints() {
+  const ss = await api("GET", `/api/projects/${state.project}/sprints`);
+  const box = $("#sprints");
+  box.replaceChildren();
+  for (const s of ss) {
+    const stateSel = el("select", { onchange: (ev) => run(async () => { await api("PUT", `/api/sprints/${s.id}/state`, { State: ev.target.value }); await loadSprints(); }) },
+      ...["planned", "active", "closed"].map((v) => el("option", { value: v }, v)));
+    stateSel.value = s.state;
+    box.append(el("div", { class: "item row" },
+      el("strong", {}, s.name), el("span", { class: "muted" }, `${(s.requirement_ids || []).length} requirement(s)`), stateSel,
+      el("button", { class: "small", onclick: () => run(() => loadBoard(s.id)) }, "Open board")));
+  }
+  if (!ss.length) box.append(el("p", { class: "muted" }, "No sprints."));
+  if (state.sprint && ss.some((s) => s.id === state.sprint)) await loadBoard(state.sprint);
+}
+async function loadBoard(id) {
+  state.sprint = id;
+  const b = await api("GET", `/api/sprints/${id}/board`);
+  $("#board-title").textContent = `Board: ${b.sprint.name} (${b.sprint.state})`;
+  const all = await api("GET", `/api/projects/${state.project}/requirements`);
+  const inSprint = new Set(b.sprint.requirement_ids || []);
+  const addable = all.filter((r) => !inSprint.has(r.id));
+  const add = el("form", { class: "row", onsubmit: (ev) => { ev.preventDefault(); run(async () => {
+      const rid = formData(ev.target).rid;
+      if (rid) { await api("PUT", `/api/sprints/${id}/requirements/${rid}`); await loadSprints(); }
+    }); } },
+    el("select", { name: "rid" }, ...addable.map((r) => el("option", { value: r.id }, `#${r.id} ${r.title}`))),
+    el("button", { class: "small" }, "Add to sprint"));
+  const cols = el("div", { class: "cols" });
+  for (const st of ["waiting_for_tests", "verified", "failed"]) {
+    const col = el("div", { class: "col" }, el("strong", {}, `${st.replaceAll("_", " ")} (${(b.counts || {})[st] || 0})`));
+    for (const r of b.requirements.filter((x) => x.status === st)) {
+      col.append(el("div", { class: "item" }, `#${r.id} ${r.title} `,
+        el("button", { class: "small", onclick: () => run(async () => { await api("DELETE", `/api/sprints/${id}/requirements/${r.id}`); await loadSprints(); }) }, "Remove")));
+    }
+    cols.append(col);
+  }
+  $("#board").replaceChildren(add, cols);
+}
+
+$("#project").addEventListener("change", (e) => run(async () => { state.project = Number(e.target.value); state.sprint = 0; await loadAll(); }));
+$("#f-project").addEventListener("submit", (e) => { e.preventDefault(); run(async () => {
+  const p = await api("POST", "/api/projects", { Name: formData(e.target).name }); e.target.reset(); await loadProjects(p.id); }); });
+$("#archive").addEventListener("click", () => run(async () => {
+  if (state.project && confirm("Archive this project?")) { await api("POST", `/api/projects/${state.project}/archive`); await loadProjects(); } }));
+$("#f-epic").addEventListener("submit", (e) => { e.preventDefault(); run(async () => {
+  const d = formData(e.target); await api("POST", `/api/projects/${state.project}/epics`, { Title: d.title, Priority: Number(d.priority) }); e.target.reset(); await loadEpics(); }); });
+$("#f-req").addEventListener("submit", (e) => { e.preventDefault(); run(async () => {
+  const d = formData(e.target);
+  await api("POST", `/api/epics/${d.epic}/requirements`, { Title: d.title, Description: d.description, AcceptanceCriteria: d.acceptance_criteria, Priority: Number(d.priority) });
+  e.target.reset(); await loadReqs(); }); });
+$("#f-sprint").addEventListener("submit", (e) => { e.preventDefault(); run(async () => {
+  await api("POST", `/api/projects/${state.project}/sprints`, { Name: formData(e.target).name }); e.target.reset(); await loadSprints(); }); });
+$("#flt-epic").addEventListener("change", () => run(loadReqs));
+$("#flt-status").addEventListener("change", () => run(loadReqs));
+$("#tabs").addEventListener("click", (e) => {
+  const t = e.target.dataset.tab; if (!t) return;
+  for (const b of $("#tabs").children) b.setAttribute("aria-current", String(b === e.target));
+  $("#tab-reqs").classList.toggle("hidden", t !== "reqs");
+  $("#tab-sprints").classList.toggle("hidden", t !== "sprints");
+});
+run(() => loadProjects());
+</script>
+</body>
+</html>

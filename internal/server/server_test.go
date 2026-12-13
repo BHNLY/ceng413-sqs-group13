@@ -66,3 +66,10 @@ func TestDemoFlow(t *testing.T) {
 		t.Errorf("missing = %d", c)
 	}
 }
+
+func TestIndexServesUI(t *testing.T) {
+	code, body := call(t, New(tracker.NewStore()), "GET", "/", "")
+	if code != 200 || !strings.Contains(string(body), "Requirements, sprints") {
+		t.Fatalf("unexpected index: %d", code)
+	}
+}

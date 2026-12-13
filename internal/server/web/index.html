@@ -5,61 +5,107 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CENG413 SQS Group 13 - Tracker</title>
 <style>
-  :root { --bg:#f6f7f9; --card:#fff; --line:#d9dde3; --ink:#1c2430; --mut:#5b6573; --ok:#1b7f3b; --bad:#b3261e; --wait:#8a6d00; --acc:#2456d6; }
-  * { box-sizing: border-box; }
-  body { margin:0; font:15px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--ink); }
-  header { background:var(--ink); color:#fff; padding:.7rem 1rem; display:flex; gap:1rem; align-items:center; flex-wrap:wrap; }
-  header h1 { font-size:1.05rem; margin:0; }
-  nav button { background:none; border:0; color:#cfd6e2; font:inherit; padding:.35rem .7rem; cursor:pointer; border-radius:6px; }
-  nav button[aria-current="true"] { background:#fff; color:var(--ink); }
-  main { max-width:64rem; margin:1rem auto; padding:0 1rem; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:.9rem 1rem; margin-bottom:.9rem; }
-  h2 { font-size:1.05rem; margin:.1rem 0 .6rem; }
-  h3 { font-size:.95rem; margin:.7rem 0 .3rem; }
+  :root { --bg:#f4f6fa; --panel:#fff; --line:#e1e5ec; --ink:#18202c; --mut:#5d6878; --acc:#3b5bdb; --acc-ink:#fff;
+          --ok:#12803a; --bad:#c62828; --wait:#9a6b00; --side:#141a26; --side-ink:#c5cddb; --soft:#eef1f7; }
+  [data-theme="dark"] { --bg:#0f141d; --panel:#171e2b; --line:#273044; --ink:#e7ecf5; --mut:#9aa6ba; --acc:#6d8bff; --acc-ink:#0b1020;
+          --ok:#4cc77d; --bad:#ff7a73; --wait:#e8b84a; --side:#0b0f17; --side-ink:#aab4c6; --soft:#1e2738; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+  .app { display:grid; grid-template-columns:230px 1fr; min-height:100vh; }
+  @media (max-width:760px){ .app { grid-template-columns:1fr; } .side { position:static; flex-direction:row; flex-wrap:wrap; align-items:center; } }
+  .side { background:var(--side); color:var(--side-ink); padding:1rem .8rem; display:flex; flex-direction:column; gap:1rem; position:sticky; top:0; height:100vh; }
+  .brand { display:flex; gap:.6rem; align-items:center; color:#fff; }
+  .logo { width:34px; height:34px; border-radius:9px; background:var(--acc); color:var(--acc-ink); display:grid; place-items:center; font-weight:700; }
+  .brand small { display:block; color:var(--side-ink); font-size:.75rem; }
+  #tabs { display:flex; flex-direction:column; gap:.2rem; }
+  @media (max-width:760px){ #tabs { flex-direction:row; } }
+  #tabs button { text-align:left; background:none; border:0; color:var(--side-ink); font:inherit; padding:.5rem .7rem; border-radius:8px; cursor:pointer; }
+  #tabs button:hover { background:rgba(255,255,255,.07); }
+  #tabs button[aria-current="true"] { background:var(--acc); color:var(--acc-ink); font-weight:600; }
+  .side .foot { margin-top:auto; font-size:.78rem; }
+  @media (max-width:760px){ .side .foot { display:none; } }
+  .content { min-width:0; }
+  .top { display:flex; gap:.7rem; align-items:center; flex-wrap:wrap; padding:.7rem 1.2rem; border-bottom:1px solid var(--line); background:var(--panel); position:sticky; top:0; z-index:2; }
+  .top .spacer { flex:1; }
+  main { max-width:62rem; margin:1.2rem auto; padding:0 1.2rem; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:1rem 1.1rem; margin-bottom:1rem; }
+  h2 { font-size:1.05rem; margin:.1rem 0 .7rem; } h3 { font-size:.95rem; margin:.8rem 0 .3rem; }
+  .page-title { font-size:1.35rem; margin:.2rem 0 .2rem; } .sub { color:var(--mut); margin:0 0 1rem; }
   form.row, .row { display:flex; gap:.5rem; flex-wrap:wrap; align-items:center; }
-  input, select, textarea, button { font:inherit; padding:.35rem .5rem; border:1px solid var(--line); border-radius:6px; background:#fff; color:inherit; }
-  textarea { width:100%; min-height:3.2rem; }
-  button.primary { background:var(--acc); color:#fff; border-color:var(--acc); cursor:pointer; }
-  button.small { padding:.15rem .5rem; cursor:pointer; }
-  .badge { display:inline-block; padding:.05rem .5rem; border-radius:999px; font-size:.78rem; border:1px solid currentColor; }
+  input, select, textarea, button { font:inherit; padding:.4rem .6rem; border:1px solid var(--line); border-radius:8px; background:var(--panel); color:var(--ink); }
+  input:focus, select:focus, textarea:focus, button:focus-visible { outline:2px solid var(--acc); outline-offset:1px; }
+  textarea { width:100%; min-height:3.2rem; margin:.4rem 0; }
+  button { cursor:pointer; }
+  button.primary { background:var(--acc); color:var(--acc-ink); border-color:var(--acc); font-weight:600; }
+  button.small { padding:.15rem .6rem; font-size:.88rem; }
+  button.ghost { background:none; }
+  .badge { display:inline-block; padding:.05rem .55rem; border-radius:999px; font-size:.76rem; font-weight:600; border:1px solid currentColor; }
   .verified, .passed { color:var(--ok); } .failed { color:var(--bad); } .waiting_for_tests, .not_run { color:var(--wait); }
   .muted { color:var(--mut); font-size:.88rem; }
-  .err { color:var(--bad); min-height:1.2rem; }
-  table { border-collapse:collapse; width:100%; } td, th { border-bottom:1px solid var(--line); padding:.3rem .4rem; text-align:left; vertical-align:top; }
-  .cols { display:grid; grid-template-columns:repeat(3, 1fr); gap:.7rem; } @media (max-width:640px){ .cols{ grid-template-columns:1fr; } }
-  .col { background:#eef0f4; border-radius:8px; padding:.5rem; min-height:4rem; }
-  .item { background:#fff; border:1px solid var(--line); border-radius:6px; padding:.4rem .5rem; margin:.35rem 0; }
-  .hidden { display:none; }
+  .err { color:var(--bad); min-height:1.2rem; margin:0 0 .5rem; }
+  table { border-collapse:collapse; width:100%; } td, th { border-bottom:1px solid var(--line); padding:.35rem .45rem; text-align:left; vertical-align:top; font-size:.92rem; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(10rem, 1fr)); gap:.8rem; margin-bottom:1rem; }
+  .stat { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:.8rem 1rem; }
+  .stat b { display:block; font-size:1.8rem; line-height:1.1; } .stat span { color:var(--mut); font-size:.85rem; }
+  .stat.alert b { color:var(--bad); }
+  .bar { display:flex; height:14px; border-radius:999px; overflow:hidden; background:var(--soft); margin:.5rem 0; }
+  .bar i { display:block; height:100%; } .bar .v { background:var(--ok); } .bar .f { background:var(--bad); } .bar .w { background:var(--wait); }
+  .legend { display:flex; gap:1rem; flex-wrap:wrap; font-size:.85rem; color:var(--mut); }
+  .legend em { font-style:normal; display:inline-block; width:.7rem; height:.7rem; border-radius:50%; margin-right:.3rem; }
+  .cols { display:grid; grid-template-columns:repeat(3, 1fr); gap:.8rem; } @media (max-width:640px){ .cols{ grid-template-columns:1fr; } }
+  .col { background:var(--soft); border-radius:10px; padding:.6rem; min-height:4rem; }
+  .item { background:var(--panel); border:1px solid var(--line); border-radius:9px; padding:.5rem .65rem; margin:.4rem 0; }
+  .hidden { display:none !important; }
+  @media (prefers-reduced-motion: no-preference) { .bar i { transition:width .4s; } }
 </style>
 </head>
 <body>
-<header>
-  <h1>Requirements, sprints &amp; tests</h1>
-  <label class="row" style="color:#cfd6e2">Project
-    <select id="project"></select>
-  </label>
-  <form id="login" class="row hidden" style="margin-left:auto">
-    <input id="token" type="password" placeholder="Access token" autocomplete="off" style="width:12rem">
-    <button class="small">Sign in</button>
-  </form>
-  <span id="who" class="muted hidden" style="margin-left:auto;color:#cfd6e2"></span>
-  <nav id="tabs">
-    <button data-tab="reqs" aria-current="true">Requirements</button>
+<div class="app">
+<aside class="side">
+  <div class="brand"><div class="logo">T</div><div>Tracker<small>Requirements, sprints, tests</small></div></div>
+  <nav id="tabs" aria-label="Main">
+    <button data-tab="overview" aria-current="true">Overview</button>
+    <button data-tab="reqs" aria-current="false">Requirements</button>
     <button data-tab="sprints" aria-current="false">Sprints &amp; board</button>
   </nav>
-</header>
+  <div class="foot">CENG413 · Group 13</div>
+</aside>
+<div class="content">
+<div class="top">
+  <label class="row">Project <select id="project"></select></label>
+  <span class="spacer"></span>
+  <form id="login" class="row hidden">
+    <input id="token" type="password" placeholder="Access token" autocomplete="off" style="width:12rem" aria-label="Access token">
+    <button class="small primary">Sign in</button>
+  </form>
+  <span id="who" class="muted hidden"></span>
+  <button type="button" id="theme" class="small ghost" aria-label="Switch light or dark theme">Dark</button>
+</div>
 <main>
   <p id="err" class="err" role="alert"></p>
 
-  <section id="newproject" class="card">
+  <div id="tab-overview">
+    <h1 class="page-title">Overview</h1>
+    <p class="sub">Every requirement, test and sprint of the selected project at a glance.</p>
+    <div class="stats" id="stats"></div>
+    <div class="card">
+      <h2>Requirement status</h2>
+      <div class="bar" id="statusbar" role="img" aria-label="Requirement status distribution"></div>
+      <div class="legend" id="legend"></div>
+    </div>
+    <div class="card"><h2>Active sprints</h2><div id="active-sprints" class="muted"></div></div>
+    <section id="newproject" class="card">
     <form class="row" id="f-project">
       <input name="name" placeholder="New project name" required maxlength="120">
       <button class="primary">Create project</button>
+      <button type="button" class="small" id="rename">Rename selected</button>
       <button type="button" class="small" id="archive">Archive selected</button>
     </form>
   </section>
+  </div>
 
-  <div id="tab-reqs">
+
+  <div id="tab-reqs" class="hidden">
     <div class="card">
       <h2>Epics</h2>
       <form class="row" id="f-epic">
@@ -111,6 +157,8 @@
     </div>
   </div>
 </main>
+</div>
+</div>
 
 <script>
 "use strict";
@@ -184,11 +232,13 @@ async function loadProjects(select) {
 }
 async function loadAll() {
   if (!state.project) {
-    for (const id of ["#epics", "#reqs", "#sprints", "#board"]) $(id).replaceChildren();
+    for (const id of ["#epics", "#reqs", "#sprints", "#board", "#stats", "#legend", "#active-sprints"]) $(id).replaceChildren();
+    $("#statusbar").replaceChildren();
     return;
   }
   await loadEpics();
   await Promise.all([loadReqs(), loadSprints()]);
+  await loadOverview();
 }
 async function loadEpics() {
   state.epics = await api("GET", `/api/projects/${state.project}/epics`);
@@ -197,7 +247,18 @@ async function loadEpics() {
   const keep = $("#flt-epic").value;
   $("#flt-epic").replaceChildren(el("option", { value: "" }, "all"), ...opts());
   $("#flt-epic").value = keep;
-  $("#epics").textContent = state.epics.length ? state.epics.map((e) => `${e.title} (P${e.priority})`).join(" · ") : "No epics yet.";
+  const box = $("#epics");
+  box.replaceChildren();
+  if (!state.epics.length) box.textContent = "No epics yet.";
+  for (const e of state.epics) {
+    box.append(el("div", { class: "row" }, `${e.title} (P${e.priority}) `,
+      ...(can("design") ? [el("button", { class: "small", onclick: () => run(async () => {
+        const title = prompt("Epic title", e.title); if (!title || !title.trim()) return;
+        const pr = Number(prompt("Priority (1 = highest)", String(e.priority)));
+        if (!(pr >= 1)) throw new Error("Priority must be 1 or higher");
+        await api("PUT", `/api/epics/${e.id}`, { Title: title.trim(), Priority: pr });
+        await loadEpics(); await loadReqs(); }) }, "Edit")] : [])));
+  }
 }
 async function loadReqs() {
   const q = new URLSearchParams();
@@ -235,7 +296,8 @@ function testsPanel(r) {
       el("h3", {}, `Test #${t.id}: ${t.title} `, badge(t.status)),
       tbl,
       el("div", { class: "row" },
-        ...(can("design") ? [el("button", { class: "small", onclick: () => run(async () => { await api("POST", `/api/tests/${t.id}/copy`); await loadReqs(); }) }, "Copy")] : []),
+        ...(can("design") ? [el("button", { class: "small", onclick: () => run(async () => { await api("POST", `/api/tests/${t.id}/copy`); await loadReqs(); }) }, "Copy"),
+      el("button", { class: "small", onclick: () => editTest(t, wrap) }, "Edit steps")] : []),
         el("button", { class: "small", onclick: () => run(() => showHistory(t.id, wrap)) }, "History")));
   }
   const f = el("form", { onsubmit: (ev) => { ev.preventDefault(); run(async () => {
@@ -254,11 +316,52 @@ function testsPanel(r) {
   if (can("design")) wrap.append(f);
   return wrap;
 }
+function editTest(t, wrap) {
+  const text = (t.steps || []).map((x) => x.expected ? `${x.action} | ${x.expected}` : x.action).join("\n");
+  const f = el("form", { onsubmit: (ev) => { ev.preventDefault(); run(async () => {
+      const d = formData(ev.target);
+      const steps = d.steps.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
+        const [action, expected = ""] = l.split("|").map((x) => x.trim()); return { action, expected }; });
+      await api("PUT", `/api/tests/${t.id}`, { Title: d.title, Steps: steps });
+      await loadReqs(); }); } },
+    el("h3", {}, `Edit test #${t.id}`),
+    el("p", { class: "muted" }, "Line order is step order. Saving clears the results of this test; history is kept."),
+    el("input", { name: "title", value: t.title, required: "" }),
+    el("textarea", { name: "steps", required: "" }, text),
+    el("button", { class: "primary" }, "Save test"));
+  wrap.append(f);
+}
 async function showHistory(testId, wrap) {
   const h = await api("GET", `/api/tests/${testId}/history`);
   const list = el("table", {}, el("tr", {}, el("th", {}, "Time"), el("th", {}, "Step"), el("th", {}, "Result")),
     ...h.map((x) => el("tr", {}, el("td", {}, new Date(x.at).toLocaleString()), el("td", {}, String(x.step + 1)), el("td", {}, x.result || "not run"))));
   wrap.append(el("h3", {}, `History of test #${testId}`), list);
+}
+
+async function loadOverview() {
+  const [rs, ss] = await Promise.all([
+    api("GET", `/api/projects/${state.project}/requirements`),
+    api("GET", `/api/projects/${state.project}/sprints`),
+  ]);
+  const count = (st) => rs.filter((r) => r.status === st).length;
+  const tests = rs.reduce((n, r) => n + (r.tests || []).length, 0);
+  const noTests = rs.filter((r) => !(r.tests || []).length).length;
+  const active = ss.filter((x) => x.state === "active");
+  const stat = (n, label, cls) => el("div", { class: "stat " + (cls || "") }, el("b", {}, String(n)), el("span", {}, label));
+  $("#stats").replaceChildren(
+    stat(state.epics.length, "Epics"), stat(rs.length, "Requirements"), stat(tests, "Test cases"),
+    stat(ss.length, "Sprints"), stat(noTests, "Requirements without tests", noTests ? "alert" : ""));
+  const parts = [["verified", "v", "Verified"], ["failed", "f", "Failed"], ["waiting_for_tests", "w", "Waiting for tests"]];
+  $("#statusbar").replaceChildren(...parts.map(([st, c]) => {
+    const i = el("i", { class: c }); i.style.width = rs.length ? (count(st) * 100 / rs.length) + "%" : "0"; return i; }));
+  $("#legend").replaceChildren(...parts.map(([st, c, label]) => {
+    const d = el("span", {}, el("em", { class: st }), `${label}: ${count(st)}`);
+    d.firstChild.style.background = "currentColor"; return d; }),
+    el("span", {}, rs.length ? `${Math.round(count("verified") * 100 / rs.length)}% verified` : "No requirements yet"));
+  const box = $("#active-sprints");
+  box.replaceChildren();
+  if (!active.length) box.textContent = "No sprint is active. Open Sprints and set one to active.";
+  for (const x of active) box.append(el("div", { class: "item" }, el("strong", {}, x.name), ` · ${(x.requirement_ids || []).length} requirement(s)`));
 }
 
 async function loadSprints() {
@@ -305,6 +408,10 @@ async function loadBoard(id) {
 $("#project").addEventListener("change", (e) => run(async () => { state.project = Number(e.target.value); state.sprint = 0; await loadAll(); }));
 $("#f-project").addEventListener("submit", (e) => { e.preventDefault(); run(async () => {
   const p = await api("POST", "/api/projects", { Name: formData(e.target).name }); e.target.reset(); await loadProjects(p.id); }); });
+$("#rename").addEventListener("click", () => run(async () => {
+  const cur = $("#project").selectedOptions[0];
+  const name = state.project && prompt("New project name", cur ? cur.textContent : "");
+  if (name && name.trim()) { await api("PUT", `/api/projects/${state.project}`, { Name: name.trim() }); await loadProjects(state.project); } }));
 $("#archive").addEventListener("click", () => run(async () => {
   if (state.project && confirm("Archive this project?")) { await api("POST", `/api/projects/${state.project}/archive`); await loadProjects(); } }));
 $("#f-epic").addEventListener("submit", (e) => { e.preventDefault(); run(async () => {
@@ -320,9 +427,14 @@ $("#flt-status").addEventListener("change", () => run(loadReqs));
 $("#tabs").addEventListener("click", (e) => {
   const t = e.target.dataset.tab; if (!t) return;
   for (const b of $("#tabs").children) b.setAttribute("aria-current", String(b === e.target));
-  $("#tab-reqs").classList.toggle("hidden", t !== "reqs");
-  $("#tab-sprints").classList.toggle("hidden", t !== "sprints");
+  for (const name of ["overview", "reqs", "sprints"]) $("#tab-" + name).classList.toggle("hidden", t !== name);
+  if (t === "overview" && state.project) run(async () => { await loadEpics(); await loadOverview(); });
 });
+const applyTheme = (t) => { document.documentElement.dataset.theme = t; $("#theme").textContent = t === "dark" ? "Light" : "Dark"; };
+applyTheme(localStorage.getItem("theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+$("#theme").addEventListener("click", () => {
+  const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  localStorage.setItem("theme", t); applyTheme(t); });
 $("#login").addEventListener("submit", (e) => { e.preventDefault(); run(async () => {
   sessionStorage.setItem("token", $("#token").value.trim()); $("#token").value = ""; await whoami(); await loadProjects(); }); });
 run(async () => { await whoami(); await loadProjects(); });

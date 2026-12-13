@@ -27,11 +27,21 @@ Example (use your own long random tokens, never commit them):
 
 | Role | May do |
 |------|--------|
-| manager | everything: projects, sprints and board, plus all analyst and QA actions |
-| analyst | epics, requirements, test cases (create, copy), read everything |
+| manager | everything: projects (create, rename, archive), sprints and board, plus all analyst and QA actions |
+| analyst | epics (create, edit), requirements, test cases (create, edit steps, copy), read everything |
 | qa | record test step results, read everything |
 
 No token gives 401, a role that may not do the action gives 403. The web page sends the token as `Authorization: Bearer <token>`; it is kept in the browser tab (sessionStorage) only.
+
+## Pipeline
+
+`.github/workflows/ci.yml` runs on every push and pull request:
+
+- `test`: gofmt check, `go vet`, unit tests with the race detector, and the Postgres integration test against a throwaway Postgres service.
+- `security`: `govulncheck` (known vulnerable dependencies), `gosec` (static analysis) and `gitleaks` (secret scan).
+- `image`: builds the Dockerfile and checks that the image has a non-root user.
+
+VibeHub runs its own secret scan, SAST, SCA and image scan on every build; a HIGH finding blocks the build.
 
 ## Status rules
 
@@ -40,7 +50,7 @@ No token gives 401, a role that may not do the action gives 403. The web page se
 
 ## Status
 
-Done: Postgres storage, web UI, roles and permissions, deployed on VibeHub. Next: CI pipeline with security check, evidence attachments, demo polish.
+Done: Postgres storage, web UI, roles and permissions, deployed on VibeHub. Pipeline in GitHub Actions. Next: evidence attachments, AI features (optional), demo polish.
 
 ## AI use log
 
@@ -50,4 +60,5 @@ Done: Postgres storage, web UI, roles and permissions, deployed on VibeHub. Next
 | Claude Code | Postgres storage behind a Repository interface | – | – |
 | Claude Code | Web UI | UI sent step numbers from 1 but the API counts from 0, so results landed on the wrong step; fixed after testing in the browser | Off-by-one in step numbering |
 | Claude Code | Roles and permissions (auth.go) | Added token login, 401/403 and tests | – |
+| Claude Code | Edit project, epic and test steps; CI workflow | Editing a test clears its results because old results no longer match new steps | – |
 | Claude Code | Docker image | Added `apk upgrade` after the image scan blocked a busybox CVE | Base image shipped a known HIGH CVE |

@@ -569,3 +569,63 @@ func (s *PGStore) SprintBoard(id int) (Board, error) {
 	}
 	return b, nil
 }
+
+func (s *PGStore) RenameProject(id int, name string) (Project, error) {
+	if name == "" {
+		return Project{}, ErrInvalid
+	}
+	c, cancel := ctx()
+	defer cancel()
+	p := Project{ID: id}
+	err := s.db.QueryRowContext(c, "UPDATE projects SET name=$2 WHERE id=$1 RETURNING name, archived", id, name).Scan(&p.Name, &p.Archived)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Project{}, ErrNotFound
+	}
+	return p, err
+}
+
+func (s *PGStore) UpdateEpic(id int, title string, priority int) (Epic, error) {
+	if title == "" || priority < 1 {
+		return Epic{}, ErrInvalid
+	}
+	c, cancel := ctx()
+	defer cancel()
+	e := Epic{ID: id}
+	err := s.db.QueryRowContext(c, "UPDATE epics SET title=$2, priority=$3 WHERE id=$1 RETURNING project_id, title, priority", id, title, priority).Scan(&e.ProjectID, &e.Title, &e.Priority)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Epic{}, ErrNotFound
+	}
+	return e, err
+}
+
+// UpdateTest replaces the title and ordered steps and clears results; history stays.
+func (s *PGStore) UpdateTest(id int, title string, steps []Step) (TestView, error) {
+	c, cancel := ctx()
+	defer cancel()
+	if err := s.needs(c, "tests", id); err != nil {
+		return TestView{}, err
+	}
+	if title == "" || len(steps) == 0 {
+		return TestView{}, ErrInvalid
+	}
+	tx, err := s.db.BeginTx(c, nil)
+	if err != nil {
+		return TestView{}, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(c, "UPDATE tests SET title=$2 WHERE id=$1", id, title); err != nil {
+		return TestView{}, err
+	}
+	if _, err := tx.ExecContext(c, "DELETE FROM steps WHERE test_id=$1", id); err != nil {
+		return TestView{}, err
+	}
+	for i, st := range steps {
+		if _, err := tx.ExecContext(c, "INSERT INTO steps(test_id,idx,action,expected,result) VALUES($1,$2,$3,$4,'')", id, i, st.Action, st.Expected); err != nil {
+			return TestView{}, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return TestView{}, err
+	}
+	return s.oneTest(c, id)
+}

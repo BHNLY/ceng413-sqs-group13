@@ -43,14 +43,17 @@ func NewWithAuth(st tracker.Repository, au *Auth) http.Handler {
 
 	route("GET /api/projects", anyRole, a.list(func(*http.Request) (any, error) { return st.ListProjects() }))
 	route("POST /api/projects", managers, a.createProject)
+	route("PUT /api/projects/{id}", managers, a.renameProject)
 	route("POST /api/projects/{id}/archive", managers, a.byID(func(w http.ResponseWriter, r *http.Request, id int) error { return st.ArchiveProject(id) }))
 	route("GET /api/projects/{id}/epics", anyRole, a.listByID(func(id int) (any, error) { return st.ListEpics(id) }))
 	route("POST /api/projects/{id}/epics", designer, a.createEpic)
+	route("PUT /api/epics/{id}", designer, a.updateEpic)
 	route("GET /api/projects/{id}/requirements", anyRole, a.listRequirements)
 	route("POST /api/epics/{id}/requirements", designer, a.createRequirement)
 	route("PUT /api/requirements/{id}", designer, a.updateRequirement)
 	route("GET /api/requirements/{id}", anyRole, a.getRequirement)
 	route("POST /api/requirements/{id}/tests", designer, a.createTest)
+	route("PUT /api/tests/{id}", designer, a.updateTest)
 	route("POST /api/tests/{id}/copy", designer, a.copyTest)
 	route("PUT /api/tests/{id}/steps/{n}", executor, a.setResult)
 	route("GET /api/tests/{id}/history", anyRole, a.history)
@@ -406,4 +409,64 @@ func (a *API) index(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	_, _ = w.Write(indexHTML)
+}
+
+func (a *API) renameProject(w http.ResponseWriter, r *http.Request) {
+	id, err := pathInt(r, "id")
+	var in struct{ Name string }
+	if err == nil {
+		err = decode(r, &in)
+	}
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	p, err := a.st.RenameProject(id, in.Name)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	write(w, 200, p)
+}
+
+func (a *API) updateEpic(w http.ResponseWriter, r *http.Request) {
+	id, err := pathInt(r, "id")
+	var in struct {
+		Title    string
+		Priority int
+	}
+	if err == nil {
+		err = decode(r, &in)
+	}
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	e, err := a.st.UpdateEpic(id, in.Title, in.Priority)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	write(w, 200, e)
+}
+
+func (a *API) updateTest(w http.ResponseWriter, r *http.Request) {
+	id, err := pathInt(r, "id")
+	var in struct {
+		Title string
+		Steps []tracker.Step
+	}
+	if err == nil {
+		err = decode(r, &in)
+	}
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	t, err := a.st.UpdateTest(id, in.Title, in.Steps)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	write(w, 200, t)
 }

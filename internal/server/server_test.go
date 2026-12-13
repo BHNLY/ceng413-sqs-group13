@@ -73,3 +73,37 @@ func TestIndexServesUI(t *testing.T) {
 		t.Fatalf("unexpected index: %d", code)
 	}
 }
+
+func TestEditProjectEpicAndTest(t *testing.T) {
+	h := New(tracker.NewStore())
+	call(t, h, "POST", "/api/projects", `{"Name":"old"}`)                                     // id 1
+	call(t, h, "POST", "/api/projects/1/epics", `{"Title":"e","Priority":2}`)                 // id 2
+	call(t, h, "POST", "/api/epics/2/requirements", `{"Title":"r","Priority":1}`)             // id 3
+	call(t, h, "POST", "/api/requirements/3/tests", `{"Title":"t","Steps":[{"action":"a"}]}`) // id 4
+	call(t, h, "PUT", "/api/tests/4/steps/0", `{"Result":"failed"}`)
+
+	if c, b := call(t, h, "PUT", "/api/projects/1", `{"Name":"new"}`); c != 200 || !strings.Contains(string(b), `"new"`) {
+		t.Fatalf("rename: %d %s", c, b)
+	}
+	if c, _ := call(t, h, "PUT", "/api/projects/1", `{"Name":""}`); c != 400 {
+		t.Fatalf("empty name: got %d want 400", c)
+	}
+	if c, _ := call(t, h, "PUT", "/api/projects/99", `{"Name":"x"}`); c != 404 {
+		t.Fatalf("missing project: got %d want 404", c)
+	}
+	if c, b := call(t, h, "PUT", "/api/epics/2", `{"Title":"e2","Priority":1}`); c != 200 || !strings.Contains(string(b), "e2") {
+		t.Fatalf("epic update: %d %s", c, b)
+	}
+	// Editing steps clears results, so the requirement goes back to waiting.
+	c, b := call(t, h, "PUT", "/api/tests/4", `{"Title":"t2","Steps":[{"action":"x","expected":"y"},{"action":"z"}]}`)
+	if c != 200 || !strings.Contains(string(b), `"not_run"`) || strings.Contains(string(b), `"failed"`) {
+		t.Fatalf("test update: %d %s", c, b)
+	}
+	if c, _ := call(t, h, "PUT", "/api/tests/4", `{"Title":"t2","Steps":[]}`); c != 400 {
+		t.Fatalf("no steps: got %d want 400", c)
+	}
+	_, rb := call(t, h, "GET", "/api/requirements/3", "")
+	if !strings.Contains(string(rb), "waiting_for_tests") {
+		t.Fatalf("requirement should wait for tests: %s", rb)
+	}
+}

@@ -411,14 +411,17 @@ func (s *Store) SprintBoard(id int) (Board, error) {
 type Repository interface {
 	CreateProject(name string) (Project, error)
 	ListProjects() ([]Project, error)
+	RenameProject(id int, name string) (Project, error)
 	ArchiveProject(id int) error
 	CreateEpic(projectID int, title string, priority int) (Epic, error)
+	UpdateEpic(id int, title string, priority int) (Epic, error)
 	ListEpics(projectID int) ([]Epic, error)
 	CreateRequirement(r Requirement) (Requirement, error)
 	UpdateRequirement(id int, r Requirement) (Requirement, error)
 	ListRequirements(projectID, epicID int, status ReqStatus) ([]RequirementView, error)
 	GetRequirement(id int) (RequirementView, error)
 	CreateTest(reqID int, title string, steps []Step) (TestView, error)
+	UpdateTest(id int, title string, steps []Step) (TestView, error)
 	CopyTest(id int) (TestView, error)
 	SetStepResult(testID, step int, r Result) (TestView, error)
 	History(testID int) ([]HistoryEntry, error)
@@ -431,3 +434,51 @@ type Repository interface {
 }
 
 var _ Repository = (*Store)(nil)
+
+func (s *Store) RenameProject(id int, name string) (Project, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.project[id]
+	if !ok {
+		return Project{}, ErrNotFound
+	}
+	if name == "" {
+		return Project{}, ErrInvalid
+	}
+	p.Name = name
+	return *p, nil
+}
+
+func (s *Store) UpdateEpic(id int, title string, priority int) (Epic, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e, ok := s.epic[id]
+	if !ok {
+		return Epic{}, ErrNotFound
+	}
+	if title == "" || priority < 1 {
+		return Epic{}, ErrInvalid
+	}
+	e.Title, e.Priority = title, priority
+	return *e, nil
+}
+
+// UpdateTest replaces the title and the ordered steps. Results are cleared
+// because the old results no longer describe the new steps. History is kept.
+func (s *Store) UpdateTest(id int, title string, steps []Step) (TestView, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.test[id]
+	if !ok {
+		return TestView{}, ErrNotFound
+	}
+	if title == "" || len(steps) == 0 {
+		return TestView{}, ErrInvalid
+	}
+	fresh := make([]Step, len(steps))
+	for i, st := range steps {
+		fresh[i] = Step{Action: st.Action, Expected: st.Expected, Result: NotRun}
+	}
+	t.Title, t.Steps = title, fresh
+	return s.testViewLocked(t), nil
+}

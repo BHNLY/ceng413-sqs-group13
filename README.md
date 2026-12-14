@@ -76,7 +76,7 @@ Done: Postgres storage, web UI, roles and permissions, deployed on VibeHub. Pipe
 | Claude Code | Postgres storage behind a Repository interface | – | – |
 | Claude Code | Web UI | UI sent step numbers from 1 but the API counts from 0, so results landed on the wrong step; fixed after testing in the browser | Off-by-one in step numbering |
 | Claude Code | Roles and permissions (auth.go) | Added token login, 401/403 and tests | – |
-| Claude Code | Delete requirement (store, pg, route, button) | Added removal of a requirement with its tests, results, evidence and sprint links; tests for 403/404 and Postgres | Postgres has no cascade here, so the delete runs the child tables first in one transaction |
+| Claude Code | Delete requirement (store, pg, route, button) | Added removal of a requirement with its tests, results, evidence and sprint links; tests for 403/404 and Postgres | Postgres has no cascade here, so the delete runs the child tables first in one transaction |
 | Claude Code | Edit requirement button and fix for acceptance criteria (index.html) | Added an inline Edit form; found that the page sent the field as AcceptanceCriteria, so acceptance criteria were never saved; changed it to acceptance_criteria and added a role test | The UI used a key that did not match the JSON tag; a test that reads the saved value back caught it |
 | Claude Code | Edit project, epic and test steps; CI workflow | Editing a test clears its results because old results no longer match new steps | – |
 | Claude Code | Evidence attachments | File type is detected from the bytes, files live in Postgres, size and count limits | A test asserted on the wrong thing (a `/` in `image/png` looked like a path) |

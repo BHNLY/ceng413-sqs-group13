@@ -30,7 +30,7 @@ Example (use your own long random tokens, never commit them):
 | Role | May do |
 |------|--------|
 | manager | everything: projects (create, rename, archive), sprints and board, plus all analyst and QA actions |
-| analyst | epics (create, edit), requirements, test cases (create, edit steps, copy), read everything |
+| analyst | epics (create, edit), requirements (create, edit, delete with their tests), test cases (create, edit steps, copy), read everything |
 | qa | record test step results, attach and delete evidence files, read everything |
 
 No token gives 401, a role that may not do the action gives 403. The web page sends the token as `Authorization: Bearer <token>`; it is kept in the browser tab (sessionStorage) only.
@@ -76,6 +76,7 @@ Done: Postgres storage, web UI, roles and permissions, deployed on VibeHub. Pipe
 | Claude Code | Postgres storage behind a Repository interface | – | – |
 | Claude Code | Web UI | UI sent step numbers from 1 but the API counts from 0, so results landed on the wrong step; fixed after testing in the browser | Off-by-one in step numbering |
 | Claude Code | Roles and permissions (auth.go) | Added token login, 401/403 and tests | – |
+| Claude Code | Delete requirement (store, pg, route, button) | Added removal of a requirement with its tests, results, evidence and sprint links; tests for 403/404 and Postgres | Postgres has no cascade here, so the delete runs the child tables first in one transaction |
 | Claude Code | Edit project, epic and test steps; CI workflow | Editing a test clears its results because old results no longer match new steps | – |
 | Claude Code | Evidence attachments | File type is detected from the bytes, files live in Postgres, size and count limits | A test asserted on the wrong thing (a `/` in `image/png` looked like a path) |
 | Claude Code | AI features (priority suggestions, draft tests, sprint summary) | Replies are validated and never applied without the user; unit tests use a fake assistant, UI tried against a fake gateway | Wrote a role test that expected 404 for an empty project, but the list API returns 200 with an empty list |

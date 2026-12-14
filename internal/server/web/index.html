@@ -321,6 +321,9 @@ function testsPanel(r) {
     el("input", { name: "title", placeholder: "Test title", required: "" }),
     el("textarea", { name: "steps", placeholder: "One step per line: action | expected result", required: "" }),
     el("button", { class: "primary" }, "Add test"));
+  if (can("design")) wrap.append(el("button", { class: "small", type: "button", onclick: () => run(async () => {
+    if (!confirm(`Delete requirement "${r.title}" with its tests, results and evidence? This cannot be undone.`)) return;
+    await api("DELETE", `/api/requirements/${r.id}`); await loadReqs(); }) }, "Delete requirement"));
   if (can("design") && state.ai) wrap.append(draftBlock(r));
   if (can("design")) wrap.append(f);
   return wrap;

@@ -440,6 +440,7 @@ type Repository interface {
 	SetSprintState(id int, state string) error
 	AddToSprint(sprintID, reqID int) error
 	RemoveFromSprint(sprintID, reqID int) error
+	DeleteRequirement(id int) error
 	SprintBoard(id int) (Board, error)
 }
 
@@ -559,5 +560,38 @@ func (s *Store) DeleteEvidence(id int) error {
 		return ErrNotFound
 	}
 	delete(s.evid, id)
+	return nil
+}
+
+// DeleteRequirement removes a requirement together with its tests, results,
+// evidence and sprint membership.
+func (s *Store) DeleteRequirement(id int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.req[id]; !ok {
+		return ErrNotFound
+	}
+	for tid, t := range s.test {
+		if t.RequirementID != id {
+			continue
+		}
+		for eid, e := range s.evid {
+			if e.TestID == tid {
+				delete(s.evid, eid)
+			}
+		}
+		delete(s.history, tid)
+		delete(s.test, tid)
+	}
+	for _, sp := range s.sprint {
+		kept := sp.RequirementIDs[:0]
+		for _, rid := range sp.RequirementIDs {
+			if rid != id {
+				kept = append(kept, rid)
+			}
+		}
+		sp.RequirementIDs = kept
+	}
+	delete(s.req, id)
 	return nil
 }

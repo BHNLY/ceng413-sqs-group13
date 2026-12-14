@@ -708,3 +708,31 @@ func (s *PGStore) DeleteEvidence(id int) error {
 	}
 	return nil
 }
+
+// DeleteRequirement removes a requirement with its tests, steps, history,
+// evidence and sprint membership in one transaction.
+func (s *PGStore) DeleteRequirement(id int) error {
+	c, cancel := ctx()
+	defer cancel()
+	if err := s.needs(c, "requirements", id); err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(c, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, q := range []string{
+		"DELETE FROM evidence WHERE test_id IN (SELECT id FROM tests WHERE requirement_id=$1)",
+		"DELETE FROM history WHERE test_id IN (SELECT id FROM tests WHERE requirement_id=$1)",
+		"DELETE FROM steps WHERE test_id IN (SELECT id FROM tests WHERE requirement_id=$1)",
+		"DELETE FROM tests WHERE requirement_id=$1",
+		"DELETE FROM sprint_requirements WHERE requirement_id=$1",
+		"DELETE FROM requirements WHERE id=$1",
+	} {
+		if _, err := tx.ExecContext(c, q, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}

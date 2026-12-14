@@ -109,3 +109,27 @@ func TestParseUsersRejectsBadConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestDeleteRequirementRoles(t *testing.T) {
+	h := authedHandler(t)
+	as(t, h, tokPM, "POST", "/api/projects", `{"Name":"x"}`)                                                      // 1
+	as(t, h, tokBA, "POST", "/api/projects/1/epics", `{"Title":"e","Priority":1}`)                                // 2
+	as(t, h, tokBA, "POST", "/api/epics/2/requirements", `{"Title":"r","Priority":1}`)                            // 3
+	as(t, h, tokBA, "POST", "/api/requirements/3/tests", `{"Title":"t","Steps":[{"action":"a","expected":"b"}]}`) // 4
+
+	if c := as(t, h, tokQA, "DELETE", "/api/requirements/3", ""); c != 403 {
+		t.Fatalf("qa delete requirement: got %d want 403", c)
+	}
+	if c := as(t, h, "", "DELETE", "/api/requirements/3", ""); c != 401 {
+		t.Fatalf("no token delete: got %d want 401", c)
+	}
+	if c := as(t, h, tokBA, "DELETE", "/api/requirements/3", ""); c != 204 {
+		t.Fatalf("analyst delete requirement: got %d want 204", c)
+	}
+	if c := as(t, h, tokBA, "GET", "/api/requirements/3", ""); c != 404 {
+		t.Fatalf("deleted requirement must be gone, got %d", c)
+	}
+	if c := as(t, h, tokBA, "DELETE", "/api/requirements/3", ""); c != 404 {
+		t.Fatalf("second delete: got %d want 404", c)
+	}
+}

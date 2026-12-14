@@ -155,3 +155,46 @@ func TestEvidenceAndEditsPostgres(t *testing.T) {
 		t.Errorf("evidence after step edit = %d, want 404", c)
 	}
 }
+
+func TestDeleteRequirementPostgres(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	pg, err := tracker.OpenPG(context.Background(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(pg)
+	id := func(body []byte) int {
+		var v struct{ ID int }
+		if err := json.Unmarshal(body, &v); err != nil || v.ID == 0 {
+			t.Fatalf("no id in %s", body)
+		}
+		return v.ID
+	}
+	_, b := call(t, h, "POST", "/api/projects", `{"Name":"Del"}`)
+	proj := id(b)
+	_, b = call(t, h, "POST", fmt.Sprintf("/api/projects/%d/epics", proj), `{"Title":"E","Priority":1}`)
+	epic := id(b)
+	_, b = call(t, h, "POST", fmt.Sprintf("/api/epics/%d/requirements", epic), `{"Title":"R"}`)
+	req := id(b)
+	_, b = call(t, h, "POST", fmt.Sprintf("/api/requirements/%d/tests", req), `{"Title":"T","Steps":[{"action":"a"}]}`)
+	test := id(b)
+	_, b = call(t, h, "POST", fmt.Sprintf("/api/projects/%d/sprints", proj), `{"Name":"S"}`)
+	sp := id(b)
+	call(t, h, "PUT", fmt.Sprintf("/api/sprints/%d/requirements/%d", sp, req), "")
+	call(t, h, "PUT", fmt.Sprintf("/api/tests/%d/steps/0", test), `{"Result":"passed"}`)
+	if code, body := upload(t, h, fmt.Sprintf("/api/tests/%d/steps/0/evidence", test), "shot.png", tinyPNG); code != 201 {
+		t.Fatalf("upload = %d %s", code, body)
+	}
+	if c, body := call(t, h, "DELETE", fmt.Sprintf("/api/requirements/%d", req), ""); c != 204 {
+		t.Fatalf("delete = %d %s", c, body)
+	}
+	if c, _ := call(t, h, "GET", fmt.Sprintf("/api/requirements/%d", req), ""); c != 404 {
+		t.Fatalf("requirement still there: %d", c)
+	}
+	if c, _ := call(t, h, "GET", fmt.Sprintf("/api/sprints/%d/board", sp), ""); c != 200 {
+		t.Fatalf("board after delete = %d", c)
+	}
+}

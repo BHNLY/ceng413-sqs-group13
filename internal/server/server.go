@@ -58,6 +58,7 @@ func NewWithAuth(st tracker.Repository, au *Auth, assistant ai.Assistant) http.H
 	route("POST /api/epics/{id}/requirements", designer, a.createRequirement)
 	route("PUT /api/requirements/{id}", designer, a.updateRequirement)
 	route("GET /api/requirements/{id}", anyRole, a.getRequirement)
+	route("DELETE /api/requirements/{id}", designer, a.byID(func(w http.ResponseWriter, r *http.Request, id int) error { return st.DeleteRequirement(id) }))
 	route("POST /api/requirements/{id}/tests", designer, a.createTest)
 	route("PUT /api/tests/{id}", designer, a.updateTest)
 	route("POST /api/tests/{id}/copy", designer, a.copyTest)

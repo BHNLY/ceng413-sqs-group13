@@ -133,3 +133,28 @@ func TestDeleteRequirementRoles(t *testing.T) {
 		t.Fatalf("second delete: got %d want 404", c)
 	}
 }
+
+func TestEditRequirementRoles(t *testing.T) {
+	h := authedHandler(t)
+	as(t, h, tokPM, "POST", "/api/projects", `{"Name":"x"}`)                           // 1
+	as(t, h, tokBA, "POST", "/api/projects/1/epics", `{"Title":"e","Priority":1}`)     // 2
+	as(t, h, tokBA, "POST", "/api/epics/2/requirements", `{"Title":"r","Priority":2}`) // 3
+
+	body := `{"Title":"r2","Description":"d","acceptance_criteria":"a","Priority":1}`
+	if c := as(t, h, tokQA, "PUT", "/api/requirements/3", body); c != 403 {
+		t.Fatalf("qa edit requirement: got %d want 403", c)
+	}
+	if c := as(t, h, tokBA, "PUT", "/api/requirements/3", body); c != 200 {
+		t.Fatalf("analyst edit requirement: got %d want 200", c)
+	}
+	if c := as(t, h, tokBA, "PUT", "/api/requirements/3", `{"Title":"","Priority":1}`); c != 400 {
+		t.Fatalf("empty title: got %d want 400", c)
+	}
+	req := httptest.NewRequest("GET", "/api/requirements/3", nil)
+	req.Header.Set("Authorization", "Bearer "+tokQA)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if !strings.Contains(rec.Body.String(), `"title":"r2"`) || !strings.Contains(rec.Body.String(), `"acceptance_criteria":"a"`) {
+		t.Fatalf("edit not saved: %s", rec.Body.String())
+	}
+}

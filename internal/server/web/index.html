@@ -282,11 +282,30 @@ function reqCard(r) {
     el("strong", {}, `#${r.id} ${r.title}`), badge(r.status), el("span", { class: "muted" }, `P${r.priority}`),
     el("button", { class: "small", onclick: () => { state.openReq = state.openReq === r.id ? 0 : r.id; run(loadReqs); } },
       state.openReq === r.id ? "Hide tests" : "Tests"));
+  if (can("design")) head.append(el("button", { class: "small", type: "button", onclick: () => editReq(r, card) }, "Edit"));
   const card = el("div", { class: "item" }, head);
   if (r.description) card.append(el("div", { class: "muted" }, r.description));
   if (r.acceptance_criteria) card.append(el("div", { class: "muted" }, "Acceptance: " + r.acceptance_criteria));
   if (state.openReq === r.id) card.append(testsPanel(r));
   return card;
+}
+function editReq(r, card) {
+  const f = el("form", { onsubmit: (ev) => { ev.preventDefault(); run(async () => {
+      const d = formData(ev.target);
+      const pr = Number(d.priority);
+      if (!d.title.trim()) throw new Error("Title is required");
+      if (!(pr >= 1)) throw new Error("Priority must be 1 or higher");
+      await api("PUT", `/api/requirements/${r.id}`, { Title: d.title.trim(), Description: d.description, acceptance_criteria: d.acceptance_criteria, Priority: pr });
+      await loadReqs(); }); } },
+    el("h3", {}, `Edit requirement #${r.id}`),
+    el("input", { name: "title", value: r.title, required: "", placeholder: "Title" }),
+    el("textarea", { name: "description", placeholder: "Description" }, r.description || ""),
+    el("textarea", { name: "acceptance_criteria", placeholder: "Acceptance criteria" }, r.acceptance_criteria || ""),
+    el("label", {}, "Priority (1 = highest) ", el("input", { name: "priority", type: "number", min: "1", value: String(r.priority || 2), required: "" })),
+    el("div", { class: "row" },
+      el("button", { class: "primary" }, "Save requirement"),
+      el("button", { class: "small", type: "button", onclick: () => run(loadReqs) }, "Cancel")));
+  card.replaceChildren(f);
 }
 function testsPanel(r) {
   const wrap = el("div");
@@ -399,7 +418,7 @@ async function suggestPriorities() {
       box.append(aiCard(`#${x.id} ${x.title}: priority P${x.current} to P${x.priority}`, el("div", { class: "muted" }, x.reason),
         async () => {
           const cur = await api("GET", `/api/requirements/${x.id}`);
-          await api("PUT", `/api/requirements/${x.id}`, { Title: cur.title, Description: cur.description, AcceptanceCriteria: cur.acceptance_criteria, Priority: x.priority });
+          await api("PUT", `/api/requirements/${x.id}`, { Title: cur.title, Description: cur.description, acceptance_criteria: cur.acceptance_criteria, Priority: x.priority });
           await loadReqs(); }));
     }
   } catch (e) { box.replaceChildren(); throw e; }
@@ -538,7 +557,7 @@ $("#f-epic").addEventListener("submit", (e) => { e.preventDefault(); run(async (
   const d = formData(e.target); await api("POST", `/api/projects/${state.project}/epics`, { Title: d.title, Priority: Number(d.priority) }); e.target.reset(); await loadEpics(); }); });
 $("#f-req").addEventListener("submit", (e) => { e.preventDefault(); run(async () => {
   const d = formData(e.target);
-  await api("POST", `/api/epics/${d.epic}/requirements`, { Title: d.title, Description: d.description, AcceptanceCriteria: d.acceptance_criteria, Priority: Number(d.priority) });
+  await api("POST", `/api/epics/${d.epic}/requirements`, { Title: d.title, Description: d.description, acceptance_criteria: d.acceptance_criteria, Priority: Number(d.priority) });
   e.target.reset(); await loadReqs(); }); });
 $("#f-sprint").addEventListener("submit", (e) => { e.preventDefault(); run(async () => {
   await api("POST", `/api/projects/${state.project}/sprints`, { Name: formData(e.target).name }); e.target.reset(); await loadSprints(); }); });

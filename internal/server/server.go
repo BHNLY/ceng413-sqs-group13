@@ -179,6 +179,10 @@ func (a *API) createProject(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
+	if tooLong(maxName, in.Name) {
+		fail(w, errTooLong)
+		return
+	}
 	p, err := a.st.CreateProject(in.Name)
 	if err != nil {
 		fail(w, err)
@@ -198,6 +202,10 @@ func (a *API) createEpic(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		fail(w, err)
+		return
+	}
+	if tooLong(maxName, in.Title) {
+		fail(w, errTooLong)
 		return
 	}
 	e, err := a.st.CreateEpic(id, in.Title, in.Priority)
@@ -234,6 +242,10 @@ func (a *API) createRequirement(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.EpicID = id
+	if err := checkRequirement(in); err != nil {
+		fail(w, err)
+		return
+	}
 	req, err := a.st.CreateRequirement(in)
 	if err != nil {
 		fail(w, err)
@@ -249,6 +261,10 @@ func (a *API) updateRequirement(w http.ResponseWriter, r *http.Request) {
 		err = decode(r, &in)
 	}
 	if err != nil {
+		fail(w, err)
+		return
+	}
+	if err := checkRequirement(in); err != nil {
 		fail(w, err)
 		return
 	}
@@ -284,6 +300,10 @@ func (a *API) createTest(w http.ResponseWriter, r *http.Request) {
 		err = decode(r, &in)
 	}
 	if err != nil {
+		fail(w, err)
+		return
+	}
+	if err := checkTest(in.Title, in.Steps); err != nil {
 		fail(w, err)
 		return
 	}
@@ -353,6 +373,10 @@ func (a *API) createSprint(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		fail(w, err)
+		return
+	}
+	if tooLong(maxName, in.Name) {
+		fail(w, errTooLong)
 		return
 	}
 	sp, err := a.st.CreateSprint(id, in.Name)
@@ -433,6 +457,10 @@ func (a *API) renameProject(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
+	if tooLong(maxName, in.Name) {
+		fail(w, errTooLong)
+		return
+	}
 	p, err := a.st.RenameProject(id, in.Name)
 	if err != nil {
 		fail(w, err)
@@ -454,6 +482,10 @@ func (a *API) updateEpic(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
+	if tooLong(maxName, in.Title) {
+		fail(w, errTooLong)
+		return
+	}
 	e, err := a.st.UpdateEpic(id, in.Title, in.Priority)
 	if err != nil {
 		fail(w, err)
@@ -472,6 +504,10 @@ func (a *API) updateTest(w http.ResponseWriter, r *http.Request) {
 		err = decode(r, &in)
 	}
 	if err != nil {
+		fail(w, err)
+		return
+	}
+	if err := checkTest(in.Title, in.Steps); err != nil {
 		fail(w, err)
 		return
 	}

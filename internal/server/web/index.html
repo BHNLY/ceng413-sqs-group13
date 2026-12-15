@@ -125,8 +125,8 @@
           <input name="title" placeholder="Title" required maxlength="160" style="flex:1">
           <label>Priority <select name="priority"><option>1</option><option selected>2</option><option>3</option></select></label>
         </div>
-        <textarea name="description" placeholder="Description"></textarea>
-        <textarea name="acceptance_criteria" placeholder="Acceptance criteria"></textarea>
+        <textarea name="description" placeholder="Description (max 2000 characters)" maxlength="2000"></textarea>
+        <textarea name="acceptance_criteria" placeholder="Acceptance criteria (max 2000 characters)" maxlength="2000"></textarea>
         <button class="primary">Add requirement</button>
       </form>
     </div>
@@ -260,7 +260,8 @@ async function loadEpics() {
   for (const e of state.epics) {
     box.append(el("div", { class: "row" }, `${e.title} (P${e.priority}) `,
       ...(can("design") ? [el("button", { class: "small", onclick: () => run(async () => {
-        const title = prompt("Epic title", e.title); if (!title || !title.trim()) return;
+        const title = prompt("Epic title (max 120 characters)", e.title); if (!title || !title.trim()) return;
+        if (title.length > 120) throw new Error("Epic title can be at most 120 characters");
         const pr = Number(prompt("Priority (1 = highest)", String(e.priority)));
         if (!(pr >= 1)) throw new Error("Priority must be 1 or higher");
         await api("PUT", `/api/epics/${e.id}`, { Title: title.trim(), Priority: pr });
@@ -298,14 +299,24 @@ function editReq(r, card) {
       await api("PUT", `/api/requirements/${r.id}`, { Title: d.title.trim(), Description: d.description, acceptance_criteria: d.acceptance_criteria, Priority: pr });
       await loadReqs(); }); } },
     el("h3", {}, `Edit requirement #${r.id}`),
-    el("input", { name: "title", value: r.title, required: "", placeholder: "Title" }),
-    el("textarea", { name: "description", placeholder: "Description" }, r.description || ""),
-    el("textarea", { name: "acceptance_criteria", placeholder: "Acceptance criteria" }, r.acceptance_criteria || ""),
+    el("input", { name: "title", value: r.title, required: "", placeholder: "Title", maxlength: "160" }),
+    el("textarea", { name: "description", placeholder: "Description (max 2000 characters)", maxlength: "2000" }, r.description || ""),
+    el("textarea", { name: "acceptance_criteria", placeholder: "Acceptance criteria (max 2000 characters)", maxlength: "2000" }, r.acceptance_criteria || ""),
     el("label", {}, "Priority (1 = highest) ", el("input", { name: "priority", type: "number", min: "1", value: String(r.priority || 2), required: "" })),
     el("div", { class: "row" },
       el("button", { class: "primary" }, "Save requirement"),
       el("button", { class: "small", type: "button", onclick: () => run(loadReqs) }, "Cancel")));
   card.replaceChildren(f);
+}
+// parseSteps turns "action | expected" lines into steps and enforces the server limits.
+function parseSteps(text) {
+  const steps = text.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
+    const [action, expected = ""] = l.split("|").map((x) => x.trim());
+    return { action, expected };
+  });
+  if (steps.length > 50) throw new Error("A test can have at most 50 steps");
+  if (steps.some((x) => x.action.length > 300 || x.expected.length > 300)) throw new Error("Each step action and expected result can be at most 300 characters");
+  return steps;
 }
 function testsPanel(r) {
   const wrap = el("div");
@@ -329,16 +340,13 @@ function testsPanel(r) {
   }
   const f = el("form", { onsubmit: (ev) => { ev.preventDefault(); run(async () => {
       const d = formData(ev.target);
-      const steps = d.steps.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
-        const [action, expected = ""] = l.split("|").map((x) => x.trim());
-        return { action, expected };
-      });
+      const steps = parseSteps(d.steps);
       await api("POST", `/api/requirements/${r.id}/tests`, { Title: d.title, Steps: steps });
       await loadReqs();
     }); } },
     el("h3", {}, "New test case"),
-    el("input", { name: "title", placeholder: "Test title", required: "" }),
-    el("textarea", { name: "steps", placeholder: "One step per line: action | expected result", required: "" }),
+    el("input", { name: "title", placeholder: "Test title", required: "", maxlength: "160" }),
+    el("textarea", { name: "steps", placeholder: "One step per line: action | expected result (max 300 characters each)", required: "", maxlength: "20000" }),
     el("button", { class: "primary" }, "Add test"));
   if (can("design")) wrap.append(el("button", { class: "small", type: "button", onclick: () => run(async () => {
     if (!confirm(`Delete requirement "${r.title}" with its tests, results and evidence? This cannot be undone.`)) return;
@@ -458,14 +466,13 @@ function editTest(t, wrap) {
   const text = (t.steps || []).map((x) => x.expected ? `${x.action} | ${x.expected}` : x.action).join("\n");
   const f = el("form", { onsubmit: (ev) => { ev.preventDefault(); run(async () => {
       const d = formData(ev.target);
-      const steps = d.steps.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
-        const [action, expected = ""] = l.split("|").map((x) => x.trim()); return { action, expected }; });
+      const steps = parseSteps(d.steps);
       await api("PUT", `/api/tests/${t.id}`, { Title: d.title, Steps: steps });
       await loadReqs(); }); } },
     el("h3", {}, `Edit test #${t.id}`),
     el("p", { class: "muted" }, "Line order is step order. Saving clears the results of this test; history is kept."),
-    el("input", { name: "title", value: t.title, required: "" }),
-    el("textarea", { name: "steps", required: "" }, text),
+    el("input", { name: "title", value: t.title, required: "", maxlength: "160" }),
+    el("textarea", { name: "steps", required: "", maxlength: "20000" }, text),
     el("button", { class: "primary" }, "Save test"));
   wrap.append(f);
 }
@@ -549,7 +556,8 @@ $("#f-project").addEventListener("submit", (e) => { e.preventDefault(); run(asyn
   const p = await api("POST", "/api/projects", { Name: formData(e.target).name }); e.target.reset(); await loadProjects(p.id); }); });
 $("#rename").addEventListener("click", () => run(async () => {
   const cur = $("#project").selectedOptions[0];
-  const name = state.project && prompt("New project name", cur ? cur.textContent : "");
+  const name = state.project && prompt("New project name (max 120 characters)", cur ? cur.textContent : "");
+  if (name && name.length > 120) throw new Error("Project name can be at most 120 characters");
   if (name && name.trim()) { await api("PUT", `/api/projects/${state.project}`, { Name: name.trim() }); await loadProjects(state.project); } }));
 $("#archive").addEventListener("click", () => run(async () => {
   if (state.project && confirm("Archive this project?")) { await api("POST", `/api/projects/${state.project}/archive`); await loadProjects(); } }));
